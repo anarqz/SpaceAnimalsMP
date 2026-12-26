@@ -5,7 +5,6 @@ FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY rust/ rust/
 COPY npln/rust/ npln/rust/
-COPY npln/contracts/ npln/contracts/
 # One fixed cache id for the registry and one for the build dir.
 RUN --mount=type=cache,id=starfoxmp-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=starfoxmp-cargo-target,target=/src/rust/target \

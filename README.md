@@ -31,10 +31,10 @@ what is this game's own of each, on the shared engine of
 The game runs the online client several games share (the NPLN services over gRPC and TLS), with ICE (libjuice) for its
 peer-to-peer traffic. The mod, loaded by SpaceAnimalsRecomp through its plugin API, sends the game's NPLN names to a
 SpaceAnimalsMP server, hands the game that server's certificate as the one it trusts, and answers the account checks.
-The server ([`rust/`](rust), on NPLN's server crates) is one program: seats over HTTP, the game's lobby (NPLN), and a
+The server ([`rust/`](rust), on NPLN's seat server and [npln-protocol](https://github.com/anarqz/npln-protocol)) is one program: seats over HTTP, the game's lobby (NPLN), and a
 TURN relay for players the peer-to-peer traffic cannot connect directly.
 
-Accounts (gamertag, PIN, friends) are kept by an **[Identity Provider](https://github.com/InfinityMP/NobodyPlaysLonelyNow/blob/main/docs/identity-provider.md)**. The official server uses Infinity's,
+Accounts (gamertag, PIN, friends) are kept by an **[Identity Provider](https://github.com/InfinityMP/identity/blob/main/docs/identity-provider.md)**. The official server uses Infinity's,
 `id.anarqz.dev`, shared with [MKWMP](https://github.com/InfinityMP/mkwmp): one gamertag works in both games. The mod
 sends the PIN only there and gives the game server a short-lived signed token. A community server keeps its own
 accounts unless its host chooses a provider. The mod's server list comes from
@@ -75,12 +75,12 @@ python native/build_plugin.py --install "<SpaceAnimalsRecomp folder>"
 
 ## Build and run the server
 
-Needs [Rust](https://rustup.rs) (stable). The binary is `rust/target/release/server` (`server.exe` on Windows).
+Needs [Rust](https://rustup.rs) 1.89 or newer. The binary is `rust/target/release/server` (`server.exe` on Windows).
 
 ```sh
 cargo build --release --manifest-path rust/Cargo.toml -p starfoxmp-server
 cargo test --release --manifest-path rust/Cargo.toml          # the game's rules on the engine
-cargo test --release --manifest-path npln/rust/Cargo.toml     # the engine's own tests
+cargo test --release --manifest-path npln/rust/Cargo.toml     # the seat server's own tests
 rust/target/release/server host --public-ip <IPv4 players reach you at> --name "My server" --data <data folder>
 ```
 
@@ -98,7 +98,7 @@ community servers. `[announce] endpoint` is then required: the server's public a
 `server host --identity https://id.anarqz.dev` sets both up and remembers them (Docker: `STARFOXMP_IDENTITY` in
 `.env`); behind a domain, add `--endpoint https://<domain>` (`STARFOXMP_ENDPOINT`). `server host` writes `server.toml`
 again on every start: for anything else, use a config of your own, from [`config/server.toml`](config/server.toml),
-with `server seat <config>` and `server lobby <config>`. [The Identity Provider](https://github.com/InfinityMP/NobodyPlaysLonelyNow/blob/main/docs/identity-provider.md) says how it works.
+with `server seat <config>` and `server lobby <config>`. [The Identity Provider](https://github.com/InfinityMP/identity/blob/main/docs/identity-provider.md) says how it works.
 
 For development, `tools/dev/loopback.ps1` builds the server and the mod and starts a server on 127.0.0.1 (seat
 7000, lobby 8905, TURN 3478; data in `scratch/dev-server`) with two game instances on it.
@@ -109,8 +109,8 @@ For development, `tools/dev/loopback.ps1` builds the server and the mod and star
 | --- | --- |
 | [`npln/`](npln) | the shared engine (a git submodule): the protocol's contracts, the server crates, the mod core |
 | [`native/`](native) | the mod: `src/` (plugin, debug hook, online redirect, the game's hooks, the UI), `tests/`, `build_plugin.py`, `hooks.txt`; it links `npln/mod-core` as SpaceAnimalsMP |
-| [`rust/`](rust) | the server, a Cargo workspace on `npln/rust`: `rules` (SpaceAnimalsMP's identity and the game's rules: its tenant, 28-character user ids, the party lobby beside the matchmaking lobby, 8 players, public matches that fill up before another opens) and `server` (the program: `host`, `seat`, `lobby`, `beholder`, `admin`) |
-| [`config/`](config) | example server and directory configs |
+| [`rust/`](rust) | the server, a Cargo workspace on `npln/rust` and [npln-protocol](https://github.com/anarqz/npln-protocol): `rules` (SpaceAnimalsMP's identity and the game's rules: its tenant, 28-character user ids, the party lobby beside the matchmaking lobby, 8 players, public matches that fill up before another opens) and `server` (the program: `host`, `seat`, `lobby`, `admin`) |
+| [`config/`](config) | an example server config |
 | [`deploy/docker`](deploy/docker), `compose.yaml`, `.env.example` | the server in a container |
 | [`tools/dev`](tools/dev) | the development loop: a local server and two game instances on it |
 | [`tools/host`](tools/host) | run the seat server from a checkout (macOS, Linux) |

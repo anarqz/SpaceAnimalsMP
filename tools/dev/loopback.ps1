@@ -7,7 +7,7 @@
 #   tools/dev/loopback.ps1 [-Sar <SpaceAnimalsRecomp install>] [-Server <server.exe>] [-Identity <url>] [-ServerOnly] [-Stop]
 #
 # -Identity http://127.0.0.1:7999: the seat server trusts that Identity Provider (`server identity`, NPLN's
-#    docs/identity-provider.md) for its accounts, its tokens addressed to the seat (http://127.0.0.1:7000).
+#    docs/remote-identity.md) for its accounts, its tokens addressed to the seat (http://127.0.0.1:7000).
 #
 # 1. Builds the server from rust/ and npln/rust (cargo build --release -p starfoxmp-server; -Server <server.exe> runs that binary
 #    instead) and starts its two parts, seat (127.0.0.1:7000) and lobby (8905, TURN 3478), with their data in

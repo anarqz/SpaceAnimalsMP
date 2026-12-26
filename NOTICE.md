@@ -24,7 +24,9 @@ it stay under the GNU AGPL, with their source here.
 What is in this repository:
 
 - **The server** (`rust/`): SpaceAnimalsMP's identity and the game's rules (`rust/rules`) and the server program
-  (`rust/server`), on `npln/rust`. `config/`, `deploy/docker/`, `compose.yaml`, `.env.example` and `tools/host/` are
+  (`rust/server`), on `npln/rust` and, since 0.3.7, on [npln-protocol](https://github.com/anarqz/npln-protocol) (the same
+  license and terms), [Infinity's accounts service](https://github.com/InfinityMP/identity) (GNU AGPL, version 3 or later)
+  and [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) (MIT). `config/`, `deploy/docker/`, `compose.yaml`, `.env.example` and `tools/host/` are
   adapted from MKWMP.
 - **The mod** (`native/src/`): SpaceAnimalsMP's own code, on `npln/mod-core`; it follows the design adapted from MKWMP
   where its comments say so.

@@ -3,6 +3,11 @@
 What changed for players in each SpaceAnimalsMP release, newest first. The Release workflow takes a release's notes from
 its entry here: a `## <version>` heading, then the entry, with no other `## ` heading inside it.
 
+## 0.3.7 - 2026-12-26
+
+- **Server only: built with the Infinity SDK.** The server checks your sign-in and keeps itself in the server list with the Infinity SDK, on the new versions of NobodyPlaysLonelyNow and npln-protocol. A sign-in made for another game no longer gets a seat. Nothing changes in the mod: 0.3.5 plays on it as before, with the same gamertag and friends.
+- **For server hosts.** Your settings and your registry stay as they are. The folder of the `[announce]` key has to be writable: two new files go beside the key. `server beholder` is gone: the directory is a program of its own, https://github.com/InfinityMP/beholder. Building the server needs Rust 1.89 or newer.
+
 ## 0.3.6 - 2026-12-18
 
 - **Server only: ready for the Identity Provider's new address.** Servers take sign-ins from https://id.infinitymp.dev as well as https://id.anarqz.dev, so Infinity accounts keep working when the Identity Provider moves. Nothing changes in the mod.

@@ -1,8 +1,7 @@
-# Only the server's sources go into the image: rust/ and the engine it builds on (npln/, a git submodule).
+# Only the server's sources go into the image: rust/ and the seat server it builds on (npln/, a git submodule).
 *
 !rust/
 !npln/rust/
-!npln/contracts/
 npln/rust/target/
 !deploy/docker/
 rust/target/
