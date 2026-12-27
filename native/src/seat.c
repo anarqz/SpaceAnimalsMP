@@ -111,7 +111,7 @@ static void use_lobby(const char *lobby) {
         *colon = 0;
     }
     if (host[0] && online_set_lobby(host, (uint16_t)port))
-        sfmp_log("seat: lobby endpoint set to %s:%u", host, port);
+        sfmp_log("seat: the server named its lobby (port %u)", port);
 }
 
 static int session_copy(char *sid, size_t icap, char *skey, size_t kcap) {
@@ -347,7 +347,7 @@ static int start_locked(void) {
     char seat[256], base[256];
     if (!own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) return 0;
     if (!seatapi_base(seat, base, sizeof base)) {
-        sfmp_log("seat: \"%s\" is not a valid seat server address", seat);
+        sfmp_log("seat: the setting `seat` is not a server address");
         return 0;
     }
     OwnAccount own;

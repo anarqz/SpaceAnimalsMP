@@ -67,7 +67,7 @@ PRODUCT = modcore.product_defines(id=MOD_ID, game=GAME_ID,
                                   # plain address of 2026-12-10 and its anarqz.dev name of 2026-12-16 (both still answer)
                                   retired_server="http://216.238.102.237:7001,https://spaceanimalsmp.anarqz.dev")
 PRODUCT += [*SDK_NAMES, f'-DSFMP_APP_ID="{APP_ID}"']
-SOURCES = ["plugin.c", "config.c", "folder.c", "log.c", "prof.c", "hostmap.c", "nettrace.c", "online.c", "netsock.c", "sdkcrypto.c", "fiber.c", "features.c",
+SOURCES = ["plugin.c", "config.c", "folder.c", "log.c", "clean.c", "prof.c", "hostmap.c", "nettrace.c", "online.c", "netsock.c", "sdkcrypto.c", "fiber.c", "features.c",
            "autopilot.c", "net.c", "own.c", "seat.c", "friends.c", "friendnews.c", "invite.c", "invite_ui.c", "chat.c", "ui.c", "ui_account.c", "ui_online.c", "ui_friends.c", "ui_avatar.c", "ui_welcome.c", "stbi.c", "i18n.c", "core_host.c"]
 # Linux: glibc 2.31, the Steam Runtime 3 (sniper) level; the library asks for nothing newer than 2.30
 TARGETS = {"windows": ("x86_64-windows-gnu", f"{MOD_ID}.dll"), "linux": ("x86_64-linux-gnu.2.31", f"lib{MOD_ID}.so")}

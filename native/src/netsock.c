@@ -989,7 +989,7 @@ static int route_name(const char *label, const char *node, const char **out_node
     if (!node) return 0;
     HostKind kind = hostmap_classify(node);
     if (kind == HOST_NPLN && g_cfg.mode == SFMP_ONLINE && online_lobby(host, hcap, port, pcap)) {
-        sfmp_trace("net: %s \"%.100s\" -> the lobby %s:%s", label, node, host, port);
+        sfmp_trace("net: %s \"%.100s\" -> the lobby, port %s", label, node, port);
         *out_node = host;
         if (out_service) *out_service = port;
         return 0;

@@ -1157,7 +1157,7 @@ int online_install(void) {
         if (g_api->override_address)
             sfmp_log("online: net.get_lobby_members %s (debug mode)", g_api->override_address(GET_MEMBERS_ADDR, prof_wrap("net.get_lobby_members", "passed on", ov_get_members)) ? "traced" : "not traced");
     }
-    sfmp_log("online: %d of %d overrides, lobby %s:%u, CA %u bytes, account %#llx", n, N_REGS, g_cfg.server,
-             (unsigned)g_cfg.port, (unsigned)g_ca_len, (unsigned long long)account_id());
+    sfmp_log("online: %d of %d overrides, lobby port %u, CA %u bytes, account %#llx", n, N_REGS, (unsigned)g_cfg.port,
+             (unsigned)g_ca_len, (unsigned long long)account_id());
     return n;
 }

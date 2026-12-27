@@ -233,8 +233,8 @@ static void own_part(const SarUiBuilder *b, const char *server) {
                 T(K("sfmp.account.p2", "The server keeps your gamertag, your friends and any report you file. Unused gamertags are deleted "
                                        "after a month; you can delete yours any time (ONLINE > Account).")));
         b->text(b, SAR_UI_TONE_DIM,
-                T(K("sfmp.account.p3", "The mod keeps no history of your matches on this device: who is in your lobby is known only while "
-                                       "you play.")));
+                T(K("sfmp.account.p3", "The mod keeps no history of your matches on this device. Its logs of the last two starts can have "
+                                       "gamertags of players you met in them, and a bug report takes them along.")));
         if (!v.busy && v.policy && b->button(b, "own.accept", T(K("sfmp.privacy.accept_btn", "I'm 18 or older and I accept the privacy policy")), SAR_UI_BUTTON_PRIMARY))
             own_accept(server);
     } else if (b->host == SAR_UI_HOST_GAME && b->button(b, "own.play", sfmp_tr(b, kPlay.key, kPlay.en), SAR_UI_BUTTON_PRIMARY)) {

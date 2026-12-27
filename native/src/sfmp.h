@@ -72,6 +72,9 @@ void sfmp_remove(const char *path);
 int sfmp_env_folder(const char *name, char *out, size_t cap);     // 1: the variable is set, and has a folder
 void sfmp_env_folder_set(const char *name, const char *folder);
 size_t sfmp_up(char *path);                                       // cuts the last name off; the length that is left
+// clean.c: text for a bug report, without IP addresses and hosts ("<address>")
+void sfmp_clean(const char *in, char *out, size_t cap);
+int sfmp_clean_copy(const char *from, const char *to, const char *has);   // a log line by line; 0 and no copy when no line has `has`
 
 // log.c: <the mod's folder>/starfoxmp.log (truncated at each start) and, for sfmp_log, the runtime's log too
 void sfmp_log_open(void);

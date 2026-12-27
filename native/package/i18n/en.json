@@ -15,7 +15,7 @@
  "sfmp.account.next_start": "SpaceAnimalsMP: you are online already. The change to your account counts from the next start of the game.",
  "sfmp.account.p1": "SpaceAnimalsMP's online play and friends are for adults: you must be 18 or older.",
  "sfmp.account.p2": "The server keeps your gamertag, your friends and any report you file. Unused gamertags are deleted after a month; you can delete yours any time (ONLINE > Account).",
- "sfmp.account.p3": "The mod keeps no history of your matches on this device: who is in your lobby is known only while you play.",
+ "sfmp.account.p3": "The mod keeps no history of your matches on this device. Its logs of the last two starts can have gamertags of players you met in them, and a bug report takes them along.",
  "sfmp.account.play": "Take me to the game",
  "sfmp.account.policy": "Privacy policy",
  "sfmp.account.policy_loading": "Reading the privacy policy...",

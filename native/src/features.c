@@ -103,43 +103,47 @@ void features_start(void) {
 }
 
 // ---- the bug report (infinity-sdk/parts)
-static size_t folder_of(char *path) {   // cuts the last name off
-    char *s = strrchr(path, '/'), *w = strrchr(path, '\\'), *cut = s > w ? s : w;
-    if (cut) *cut = 0;
-    return strlen(path);
-}
-
+// Players put it into a public issue: the logs go in as copies without addresses (clean.c), and the log of the run before this
+// one only when this version wrote it.
 void features_bug_report(InfinityReport *out) {
     enum { FILES = 5 };
-    const char *mod = g_api->mod_dir, *game = g_api->cfg_get ? g_api->cfg_get("RECOMP_GAME_DIR") : NULL;
+    // one report at a time: the worker's, or the exit's after it
+    static char dir[SFMP_PATH], logs[SFMP_PATH], path[FILES][SFMP_PATH + 40], data[SFMP_PATH], to[SFMP_PATH], copy[FILES][SFMP_PATH + 20];
+    const char *game = g_api->cfg_get ? g_api->cfg_get("RECOMP_GAME_DIR") : NULL;
     const char *log = g_api->cfg_get ? g_api->cfg_get("RECOMP_LOG_PATH") : NULL;   // this run's: --log names another one
-    char dir[600], logs[600], path[FILES][700], in_zip[200], server[256], name[32], facts[600], ticket_or_key[SEATAPI_SECRET_MAX + 1], to[700];
-    snprintf(dir, sizeof dir, "%s", game && *game ? game : mod);
-    if (!(game && *game)) folder_of(dir), folder_of(dir);   // mods/<mod> is two levels under the game folder
-    if (log && *log) {
-        snprintf(path[0], sizeof path[0], "%s", log);
-        snprintf(logs, sizeof logs, "%s", log);
-        size_t n = folder_of(logs);
-        snprintf(in_zip, sizeof in_zip, "SpaceAnimalsRecomp/%s", log + n + (log[n] != 0));
+    char in_zip[200], server[256], cleaned[300], name[32], facts[700], ticket_or_key[SEATAPI_SECRET_MAX + 1];
+    if (!(game && *game && sfmp_utf8(game, dir, sizeof dir))) {
+        snprintf(dir, sizeof dir, "%s", sfmp_folder());
+        sfmp_up(dir), sfmp_up(dir);   // mods/<mod> is two levels under the game folder
+    }
+    if (log && *log && sfmp_utf8(log, logs, sizeof logs)) {
+        snprintf(path[0], sizeof path[0], "%s", logs);
+        size_t n = sfmp_up(logs);
+        snprintf(in_zip, sizeof in_zip, "SpaceAnimalsRecomp/%s", path[0] + n + (path[0][n] == '/' || path[0][n] == '\\'));
     } else {
         snprintf(path[0], sizeof path[0], "%s/recomp_run.log", dir);
         snprintf(logs, sizeof logs, "%s", dir);
         snprintf(in_zip, sizeof in_zip, "SpaceAnimalsRecomp/recomp_run.log");
     }
-    snprintf(path[1], sizeof path[1], "%s/starfoxmp.log", mod);
+    snprintf(path[1], sizeof path[1], "%s/starfoxmp.log", sfmp_folder());
     snprintf(path[2], sizeof path[2], "%s/recomp.ini", dir);
     snprintf(path[3], sizeof path[3], "%s/recomp_run_precedent.log", logs);
     snprintf(path[4], sizeof path[4], "%s/preparation.log", logs);
-    const InfinityReportFile files[FILES] = {
-        {path[0], in_zip, 0},
-        {path[1], "starfoxmp.log", 0},
-        {path[2], "SpaceAnimalsRecomp/recomp.ini", 0},
-        {path[3], "SpaceAnimalsRecomp/recomp_run_precedent.log", INFINITY_REPORT_IF_ROOM},
-        {path[4], "SpaceAnimalsRecomp/preparation.log", INFINITY_REPORT_IF_ROOM},
-    };
+    static const char *const kName[FILES] = {NULL, "starfoxmp.log", "SpaceAnimalsRecomp/recomp.ini", "SpaceAnimalsRecomp/recomp_run_precedent.log",
+                                             "SpaceAnimalsRecomp/preparation.log"};
+    InfinityReportFile files[FILES];
+    uint32_t nfiles = 0;
+    if (!sfmp_data_folder(data, sizeof data)) snprintf(data, sizeof data, "%s", sfmp_folder());
+    plat_mkdirs(data);
+    for (int i = 0; i < FILES; i++) {
+        snprintf(copy[i], sizeof copy[i], "%s/bug-%d.log", data, i);
+        if (sfmp_clean_copy(path[i], copy[i], i == 3 ? "SpaceAnimalsMP " SFMP_VERSION " on SpaceAnimalsRecomp " : NULL))
+            files[nfiles++] = (InfinityReportFile){copy[i], i ? kName[i] : in_zip, i > 2 ? INFINITY_REPORT_IF_ROOM : 0};
+    }
     seat_status(server, sizeof server, name, sizeof name, NULL, 0);
+    sfmp_clean(server, cleaned, sizeof cleaned);
     snprintf(facts, sizeof facts, "SpaceAnimalsRecomp: %s\nServer: %s\nDebug mode: %s", g_api->port_version ? g_api->port_version : "?",
-             server[0] ? server : "none", features_debug_mode() ? "on" : "off");
+             server[0] ? cleaned : "none", features_debug_mode() ? "on" : "off");
     // the ticket, the PIN of the server's own account, and what an older version kept in its place
     OwnAccount own;
     own_read(server, &own);
@@ -149,9 +153,9 @@ void features_bug_report(InfinityReport *out) {
     if (g_cfg.ticket[0]) secrets[n++] = g_cfg.ticket;
     if (own.pin[0]) secrets[n++] = own.pin;
     if (ticket_or_key[0]) secrets[n++] = ticket_or_key;
-    int elsewhere = plat_getenv("SFMP_REPORT_DIR", to, sizeof to) && to[0];   // the tests'
+    int elsewhere = sfmp_env_folder("SFMP_REPORT_DIR", to, sizeof to);   // the tests'
     const InfinityReportConfig c = {
-        .size = sizeof c, .file_count = FILES, .id = "starfoxmp", .name = "SpaceAnimalsMP", .version = SFMP_VERSION,
+        .size = sizeof c, .file_count = nfiles, .id = "starfoxmp", .name = "SpaceAnimalsMP", .version = SFMP_VERSION,
         .issues = "https://github.com/anarqz/SpaceAnimalsMP/issues/new?template=bug_report.yml&labels=bug", .facts = facts,
         .secrets = secrets, .secret_count = n, .files = files, .folder = elsewhere ? to : dir, .to_folder = elsewhere,
     };
@@ -159,6 +163,7 @@ void features_bug_report(InfinityReport *out) {
     out->size = sizeof *out;
     if (infinity_report_make(&c, out)) sfmp_log("bug report: saved %s (%u files); open %s and attach it", out->zip, (unsigned)out->files, out->url);
     else sfmp_log("bug report: not saved (%s); open %s", out->error, out->url);
+    for (uint32_t i = 0; i < nfiles; i++) sfmp_remove(files[i].path);
     memset(&own, 0, sizeof own), memset(ticket_or_key, 0, sizeof ticket_or_key);
 }
 
