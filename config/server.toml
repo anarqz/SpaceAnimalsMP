@@ -87,10 +87,10 @@ beholder_url = ""
 # also_accept = ["http://203.0.113.5:7000"]  # this server's other addresses, whose tokens it takes too: a server that
 #                                            # moves keeps its old ones here while players' mods still name them
 #
-# The official SpaceAnimalsMP server (0.3.5 on, infinitymp.dev):
-#   [announce] beholder_url = "https://beholder.infinitymp.dev", endpoint = "https://spaceanimalsmp.infinitymp.dev"
-#   [identity] url = "https://id.anarqz.dev",
-#              also_accept = ["http://216.238.102.237:7001", "https://spaceanimalsmp.anarqz.dev"]
+# A server in Infinity's list, with Infinity's accounts, that had two addresses before:
+#   [announce] beholder_url = "https://beholder.infinitymp.dev", endpoint = "https://starfox.example.com"
+#   [identity] url = "https://id.infinitymp.dev",
+#              also_accept = ["http://203.0.113.5:7000", "https://starfox.example.net"]
 
 [tls]
 # Shared by both endpoints. Paths relative to this file.

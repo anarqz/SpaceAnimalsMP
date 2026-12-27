@@ -39,9 +39,9 @@ Players sign in with their Infinity account: one gamertag and one friends list f
 that with [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) and gives the game server a short-lived signed
 pass, never a password. A community server can use Infinity's accounts too, or keep gamertags and PINs of its own; such a
 PIN is only ever sent to that server. The mod's server list comes from
-**[Beholder](https://github.com/InfinityMP/beholder)**, the directory at `beholder.infinitymp.dev`. The official server is
-`https://spaceanimalsmp.infinitymp.dev` (since 0.3.5; its old addresses still answer, and the mod moves a setting that names
-one to it).
+**[Beholder](https://github.com/InfinityMP/beholder)**, the directory at `beholder.infinitymp.dev`. The mod has no game server's address
+built in: which servers there are, and which of them are official, is that list's to say. The one that a player is on is
+remembered in the mod's settings (`seat`).
 
 ## Modes
 
