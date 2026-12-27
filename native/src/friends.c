@@ -22,10 +22,15 @@ static PlatLock g_lock = PLAT_LOCK_INIT;   // everything here but the thread's o
 static FriendsView g_view;
 static struct { int on, sent, action, asked_you; char name[32]; uint64_t at; } g_act;   // what the drawer asked for
 static char g_wanted_said[300];            // the last word about friend_add: not said again each minute
-static uint64_t g_viewed;                  // the drawer or the picker was built then
+static uint64_t g_viewed;                  // the drawer, the sidebar's entry or the picker was built then
+static atomic_int g_fresh;                 // Infinity's list changed, or whose it is
 static PlatThread *g_thread;
 static PlatEvent *g_wake;
 static atomic_int g_stop;
+
+#ifdef SFMP_TESTING
+atomic_int friends_test_asked;             // how often the library was asked for the list
+#endif
 
 static Infinity *hold(void) {
     static int loaded;
@@ -58,22 +63,33 @@ static void put(SeatApiFriend *to, const InfinityFriend *f) {
     if (strlen(f->avatar_url) <= SEATAPI_AVATAR_URL_MAX) snprintf(to->avatar_url, sizeof to->avatar_url, "%.*s", SEATAPI_AVATAR_URL_MAX, f->avatar_url);
 }
 
+// Asking for the list makes the library ask the network every 4 seconds for a while: only when somebody looks at it, or when
+// it said that there is another one. Otherwise the last one stands.
 static void from_infinity(FriendsView *v) {
     enum { MOST = SEATAPI_FRIENDS_MAX + 2 * SEATAPI_REQUESTS_MAX };
     static InfinityFriend f[MOST];   // the thread's
     if (net_missing()) return;
     v->state = net_player(v->name, sizeof v->name) ? FRIENDS_ON : FRIENDS_NO_ACCOUNT;
     if (v->state != FRIENDS_ON) return;
+    const int read = atomic_exchange(&g_fresh, 0) || friends_shown();
+    plat_lock(&g_lock);
+    const int keep = !read && g_view.loaded && g_view.infinity && !strcmp(v->name, g_view.name);
+    if (keep) v->loaded = 1, v->infinity = 1, v->list = g_view.list, memcpy(v->join, g_view.join, sizeof v->join);
+    plat_unlock(&g_lock);
+    if (keep) return;
     Infinity *inf = hold();
     if (!inf) return;
     memset(f, 0, sizeof f);
     f[0].size = sizeof f[0];
+#ifdef SFMP_TESTING
+    atomic_fetch_add(&friends_test_asked, 1);
+#endif
     int n = infinity_friends(inf, f, MOST);
     InfinityAccount me = {.size = sizeof me};
     if (infinity_account(inf, &me) == INFINITY_OK && strlen(me.avatar_url) <= SEATAPI_AVATAR_URL_MAX)
         snprintf(v->list.my_avatar_url, sizeof v->list.my_avatar_url, "%.*s", SEATAPI_AVATAR_URL_MAX, me.avatar_url);
     net_release();
-    v->loaded = n >= 0;
+    v->loaded = n >= 0, v->infinity = 1;
     SeatApiFriends *l = &v->list;
     for (int i = 0; i < n && i < MOST; i++) {
         if (f[i].state == INFINITY_FRIEND_ASKS_YOU) {
@@ -94,10 +110,7 @@ static void from_server(FriendsView *v, const char *server) {
     v->state = !has ? FRIENDS_NO_ACCOUNT : a.consent ? FRIENDS_ON : FRIENDS_NO_CONSENT;
     memset(&a, 0, sizeof a);
     if (v->state != FRIENDS_ON) return;
-    plat_lock(&g_lock);
-    int often = g_viewed && plat_ms() - g_viewed < 5000;
-    plat_unlock(&g_lock);
-    v->loaded = own_friends(server, &v->list, often);
+    v->loaded = own_friends(server, &v->list, friends_shown());
 }
 
 // ---- the actions
@@ -175,7 +188,7 @@ void friends_asked(const char *name, int ok, const char *code, const char *text)
             sfmp_notice(6, K("sfmp.seat.friend_failed", "SpaceAnimalsMP: friend request to {name}: {detail}"), "name", name, "detail", line, NULL);
         }
     }
-    friends_wake();
+    friends_changed();
 }
 
 // Asks Infinity or the server. 0: not taken now.
@@ -303,6 +316,7 @@ void friends_start(void) {
     memset(&g_view, 0, sizeof g_view);
     memset(&g_act, 0, sizeof g_act);
     g_wanted_said[0] = 0, g_viewed = 0;
+    atomic_store(&g_fresh, 1);
     plat_unlock(&g_lock);
     atomic_store(&g_stop, 0);
     g_thread = g_wake ? plat_thread_new(friends_thread, NULL) : NULL;
@@ -319,14 +333,28 @@ void friends_stop(void) {
 void friends_wake(void) {
     if (g_wake) plat_event_set(g_wake);
 }
+void friends_changed(void) {
+    atomic_store(&g_fresh, 1);
+    friends_wake();
+}
 
 // ---- for the pages
 void friends_view(FriendsView *out) {
     plat_lock(&g_lock);
     *out = g_view;
     out->busy = g_act.on;
+    plat_unlock(&g_lock);
+}
+void friends_looked_at(void) {
+    plat_lock(&g_lock);
     g_viewed = plat_ms();
     plat_unlock(&g_lock);
+}
+int friends_shown(void) {
+    plat_lock(&g_lock);
+    const int r = g_viewed && plat_ms() - g_viewed < 5000;
+    plat_unlock(&g_lock);
+    return r;
 }
 
 void friends_counts(int *online, int *requests) {

@@ -19,7 +19,7 @@
 // texture of the mod's (the button's letter in a ring that fills clockwise). Without input_filter the toast asks to
 // open the menu, where a question (Accept / Decline) waits; without the "ui" extension the runtime's notice line says
 // the same as the toast.
-#include "sfmp.h"
+#include "net.h"
 
 #include "sar_ui.h"
 #include "ui_online.h"
@@ -289,6 +289,7 @@ static void picker_build(const SarUiBuilder *b, void *user) {
     const char *const act[] = {T(K("sfmp.invite.invite", "Invite"))};
     static InviteFriend list[100];   // the UI thread's
     int status = INVITE_FRIENDS_NONE, playing = 0, sent = 0, failed = 0;
+    friends_looked_at();
     int n = invite_friends(list, (int)(sizeof list / sizeof list[0]), &status);
     for (int i = 0; i < n; i++) {
         playing += list[i].state == INVITE_FRIEND_PLAYING;

@@ -113,6 +113,7 @@ static void friends_build(const SarUiBuilder *b, void *user) {
         friends_note_clear();
         friends_wake();          // the account may have changed since the drawer was last open
     }
+    friends_looked_at();
     friends_view(&v);
     switch (v.state) {
     case FRIENDS_OFF:
@@ -249,6 +250,7 @@ void ui_friends_entry_build(const SarUiBuilder *b, void *user) {
     char a[16], c[16];
     static FriendsView v;
     b->section(b, T(K("sfmp.friends.title", "Friends")));
+    friends_looked_at();
     friends_view(&v);
     friends_counts(&online, &requests);
     if (v.state == FRIENDS_NO_CONSENT) {

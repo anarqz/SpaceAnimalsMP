@@ -94,6 +94,7 @@ enum { FRIENDS_NOTE_NONE, FRIENDS_NOTE_OK, FRIENDS_NOTE_FAILED };
 enum { FRIENDS_ADD, FRIENDS_ACCEPT, FRIENDS_DECLINE, FRIENDS_CANCEL, FRIENDS_REMOVE };
 typedef struct FriendsView {
     int state, loaded, busy;            // FRIENDS_*; the list is there; an action is on its way
+    int infinity;                       // the list is Infinity's
     int note;                           // FRIENDS_NOTE_*: how the last action ended, in note_text
     char note_text[300], note_name[32];
     uint32_t acted;                     // goes up with each action that ended
@@ -104,7 +105,10 @@ typedef struct FriendsView {
 void friends_start(void);
 void friends_stop(void);
 void friends_wake(void);                // something changed: look now
+void friends_changed(void);             // and Infinity's list is another one
 void friends_view(FriendsView *out);
+void friends_looked_at(void);           // a page or the picker shows them: Infinity is asked every few seconds meanwhile
+int friends_shown(void);                // 1 while one does
 void friends_counts(int *online, int *requests);
 void friends_act(int action, const char *name);
 void friends_note_clear(void);

@@ -321,11 +321,11 @@ static void on_event(Infinity *inf, const InfinityEvent *e) {
         was = a.state;
         atomic_store(&g_known, 1);
         net_apply();
-        friends_wake();
+        friends_changed();
         ui_nav_sync();
         break;
     }
-    case INFINITY_EV_FRIENDS: friends_wake(); break;
+    case INFINITY_EV_FRIENDS: friends_changed(); break;
     case INFINITY_EV_INVITE: ui_friends_invited(e->name, e->text); break;
     case INFINITY_EV_LISTINGS: on_listings(inf, e); break;
     case INFINITY_EV_PASS:
