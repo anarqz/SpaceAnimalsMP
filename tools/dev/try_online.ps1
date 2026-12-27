@@ -12,8 +12,8 @@ param(
     [int]$Instance = 1,
     [int]$Settle = 45,
     [string]$PinName = "",
-    [string]$Identity = "",   # the seat server's Identity Provider (SFMP_IDENTITY), as loopback.ps1 -Identity gave it
-    [string]$Directory = "",  # the provider's server directory in this run (SFMP_DIRECTORY): tools/dev/dev_directory.py
+    [string]$Identity = "",   # whose accounts the seat server takes, as loopback.ps1 -Identity gave it (INFINITY_IDENTITY)
+    [string]$Directory = "",  # the server list in this run (INFINITY_BEHOLDER): infinity-sdk's infinity-dev has both, with players
     [switch]$NoBuild,
     [switch]$Manual,  # start the game and leave the menus to the person at the keyboard (no autopilot, no report)
     [switch]$Fresh,   # a player who never went online: no dev account, server or consent (the game's own save is kept)
@@ -37,8 +37,8 @@ $env:SFMP_SERVER = '127.0.0.1:8905'; $env:SFMP_AUTOPILOT = if ($Manual) { '0' } 
 $devTags = @('FoxMcCloud', 'FalcoLombardi', 'PeppyHare', 'SlippyToad')
 if (-not $env:SFMP_SEAT) { $env:SFMP_SEAT = 'http://127.0.0.1:7000' }
 $env:SFMP_CONSENT18 = '1'
-if ($Directory) { $env:SFMP_DIRECTORY = $Directory } else { Remove-Item Env:SFMP_DIRECTORY -ErrorAction SilentlyContinue }
-if ($Identity) { $env:SFMP_IDENTITY = $Identity } else { Remove-Item Env:SFMP_IDENTITY -ErrorAction SilentlyContinue }
+if ($Directory) { $env:INFINITY_BEHOLDER = $Directory } else { Remove-Item Env:INFINITY_BEHOLDER -ErrorAction SilentlyContinue }
+if ($Identity) { $env:INFINITY_IDENTITY = $Identity } else { Remove-Item Env:INFINITY_IDENTITY -ErrorAction SilentlyContinue }
 $pinName = if ($PinName) { $PinName } else { $devTags[($Instance - 1) % 4] }
 $env:SFMP_PIN_NAME = $pinName
 $args2 = @('--log', $log, '--window', 'windowed')
@@ -51,7 +51,7 @@ if ($Instance -gt 1) {
 } else { Remove-Item Env:RECOMP_SAVE_DIR -ErrorAction SilentlyContinue }
 if ($Fresh) {
     # everything the setup asks for comes from the menus: no account, server, consent or online mode from the environment
-    foreach ($v in 'SFMP_IDENTITY', 'SFMP_SEAT', 'SFMP_PIN_NAME', 'SFMP_CONSENT18', 'SFMP_SERVER', 'SFMP_MODE', 'SFMP_NAME', 'SFMP_PLAYER') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+    foreach ($v in 'INFINITY_IDENTITY', 'SFMP_SEAT', 'SFMP_PIN_NAME', 'SFMP_CONSENT18', 'SFMP_SERVER', 'SFMP_MODE', 'SFMP_NAME', 'SFMP_PLAYER') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
     $env:SFMP_AUTOPILOT = '0'; $Manual = $true
     $env:RECOMP_SAVE_DIR = "$env:APPDATA\SpaceAnimalsRecomp\instance-fresh-$Instance\save"
     if (-not $Keep) { Remove-Item -Recurse -Force (Split-Path $env:RECOMP_SAVE_DIR) -ErrorAction SilentlyContinue }
