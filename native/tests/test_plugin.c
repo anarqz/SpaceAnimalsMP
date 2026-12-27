@@ -2988,6 +2988,7 @@ static void test_ui_online(const char *seat_url) {
     int before = noticed("privacy policy first");
     CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && g_cfg.mode == SFMP_ONLINE);
     CHECK(seat_ticket_wait(5000) == 0 && step_until(UI_STEP_PRIVACY) && setting_until("consent18", "0") && setting_is("friend_add", "Luz"));
+    for (int i = 0; i < 100 && noticed("privacy policy first") == before; i++) plat_sleep_ms(50);   // said just after the state
     CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NO_PLAYER && noticed("privacy policy first") == before + 1);
     ui_build("account", 1);
     CHECK(ui_until("account", "Accept the privacy policy to play online.") && ui_until("account", "I'm 18 or older and I accept the privacy policy"));
@@ -3290,7 +3291,10 @@ static int online(const char *dir, const char *role, const char *server) {
         CHECK(seat_ticket_wait(20000) == 0);
         CHECK(ui_until("account", "banned"));            // Infinity itself says it: no server is asked
         CHECK(ui_until("account", "sign out and sign in again"));
-        CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NO_PLAYER);
+        // The account kept here counts until Infinity's no: a seat asked for before that starts over, and that takes 2 s
+        CHECK(seat_until(SEAT_NO_PLAYER));
+        plat_sleep_ms(3000);
+        CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NO_PLAYER);   // and it stays
     } else if (!strcmp(role, "stale")) {
         CHECK(ui_until("account", "Seated: online play is ready"));
         for (int i = 0; i < 250 && !noticed("isn't in the server list"); i++) plat_sleep_ms(100);
