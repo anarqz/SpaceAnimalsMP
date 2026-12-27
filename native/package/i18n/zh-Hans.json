@@ -169,6 +169,7 @@
  "sfmp.server.looking": "正在查找服务器…",
  "sfmp.server.moved": "SpaceAnimalsMP：{old} 没有响应，也不再在服务器列表中。你现在在 {server} 上游玩。",
  "sfmp.server.next_start": "SpaceAnimalsMP：你已经在线。下次启动游戏时会使用 {server}。",
+ "sfmp.server.no_library": "没有可以游玩的服务器，因为模组缺少 Infinity 库。请重新安装模组。",
  "sfmp.server.none": "由于无法读取服务器列表，目前还没有可以游玩的服务器。系统会自动重试。请检查你的连接。",
  "sfmp.server.none_answers": "目前没有官方服务器响应。系统会自动重试。你也可以在这里选择服务器。",
  "sfmp.server.not_checked": "你的好友在 {server} 上玩，但暂时无法读取服务器列表来核对。请稍后再试。",

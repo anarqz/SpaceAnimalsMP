@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Mencari server...",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} tidak menjawab dan tidak ada lagi di daftar server. Sekarang kamu bermain di {server}.",
  "sfmp.server.next_start": "SpaceAnimalsMP: kamu sudah online. {server} dipakai saat game dibuka lagi nanti.",
+ "sfmp.server.no_library": "Tidak ada server untuk bermain karena pustaka Infinity hilang dari mod. Pasang lagi modnya.",
  "sfmp.server.none": "Belum ada server untuk bermain karena daftar server tidak bisa dibaca. Akan dicoba lagi secara otomatis. Periksa koneksimu.",
  "sfmp.server.none_answers": "Saat ini tidak ada server resmi yang menjawab. Akan dicoba lagi secara otomatis. Kamu juga bisa memilih server di sini.",
  "sfmp.server.not_checked": "Temanmu bermain di {server}, dan daftar server sedang tidak bisa dibaca untuk memeriksanya. Coba lagi sebentar lagi.",

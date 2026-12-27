@@ -12,6 +12,7 @@
 #include "seatapi.h"
 
 #include <stdatomic.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +89,7 @@ static char g_follow[256];                 // a friend's server, while the list 
 static uint64_t g_follow_until;
 static char g_given[256];                  // the server that Infinity's Launcher wrote into the settings for this start
 static atomic_int g_measuring, g_none_answers;
+static atomic_ullong g_looked_at;          // when a page last showed the list, 0 never
 
 int net_note(char *text, size_t cap) {
     plat_lock(&g_lock);
@@ -197,11 +199,19 @@ int net_servers(NetServer *out, int cap, int *failed) {
     return n;
 }
 
+static void measure(void *arg);
+static int looked_at(void);
 void net_look(void) {
+    const int news = !looked_at();
+    atomic_store(&g_looked_at, plat_ms());
     Infinity *inf = net_hold();
     if (!inf) return;
     infinity_browse(inf);
     net_release();
+    plat_lock(&g_lock);
+    const int there = g_nservers > 0;
+    plat_unlock(&g_lock);
+    if (news && there && !atomic_exchange(&g_measuring, 1) && !plat_thread_start(measure, NULL)) atomic_store(&g_measuring, 0);
 }
 
 int net_none_answers(void) { return atomic_load(&g_none_answers); }
@@ -221,12 +231,34 @@ static int listed(const char *address) {   // g_lock held
     return 0;
 }
 
+int net_private(const char *address) {
+    char host[256];
+    unsigned a, b, c, d;
+    const char *p = strstr(address, "://");
+    p = p ? p + 3 : address;
+    if (*p == '[') {
+        size_t n = 0;
+        for (p++; *p && *p != ']' && n + 1 < sizeof host; p++) host[n++] = (char)tolower((unsigned char)*p);
+        host[n] = 0;
+        if (!strcmp(host, "::1")) return 1;
+        return strcspn(host, ":") == 4 && (!strncmp(host, "fc", 2) || !strncmp(host, "fd", 2) || (!strncmp(host, "fe", 2) && strchr("89ab", host[2])));
+    }
+    size_t n = 0;
+    for (; *p && !strchr(":/?#", *p) && n + 1 < sizeof host; p++) host[n++] = (char)tolower((unsigned char)*p);
+    while (n && host[n - 1] == '.') n--;
+    host[n] = 0;
+    if (host[strspn(host, "0123456789.")] == 0 && sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) == 4)
+        return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
+    const char *last = strrchr(host, '.');
+    return !last || !strcmp(last, ".local") || !strcmp(last, ".localhost");
+}
+
 // 1 when the server in use doesn't answer, and it is not one that has to stay: the developer's, the one Infinity's Launcher
-// wrote, or the one the player typed. Whether it is in the list is another question: gone() asks both.
+// wrote, the one the player typed, or one at home (0.4.0 didn't note who typed it). Whether it is in the list is another question: gone() asks both.
 static int silent(char *base, size_t cap) {
     char v[256], typed[256];
     if (g_cfg.server_set || own_setting(NULL, "SFMP_SEAT", v, sizeof v) || !seat_silent()) return 0;
-    if (!own_setting("seat", NULL, v, sizeof v) || !seatapi_base(v, base, cap) || !strcmp(base, g_given)) return 0;
+    if (!own_setting("seat", NULL, v, sizeof v) || !seatapi_base(v, base, cap) || !strcmp(base, g_given) || net_private(base)) return 0;
     return !(own_setting("seat_typed", NULL, v, sizeof v) && seatapi_base(v, typed, sizeof typed) && !strcmp(typed, base));
 }
 static int gone(char *base, size_t cap) {
@@ -237,12 +269,18 @@ static int gone(char *base, size_t cap) {
     return r;
 }
 
+static int looked_at(void) {
+    const uint64_t at = atomic_load(&g_looked_at);
+    return at && plat_ms() - at < 15000;
+}
+
 // How far the servers are; and a player who has none yet, or whose server is gone, gets the nearest official one.
 static void measure(void *arg) {
     (void)arg;
     static NetServer s[NET_SERVERS];
     int n = net_servers(s, NET_SERVERS, NULL);
     for (int i = 0; i < n && i < 20 && !atomic_load(&g_stop); i++) {
+        if (!s[i].official && !looked_at()) continue;   // the community's only for a player who looks at the list
         int ms = -1;
         for (int k = 0; k < 2; k++)   // the first one connects
             if (seatapi_ping(s[i].address, 1500, &ms).status / 100 != 2) {
@@ -518,22 +556,34 @@ static void on_event(Infinity *inf, const InfinityEvent *e) {
     ui_invalidate();
 }
 
+// While there is no server to play on, the list is asked for again: after 15 s, and twice as long each time up to 2 minutes.
+// Up to a quarter less by chance, or all the players would ask at once when a server comes back.
+uint32_t net_again_ms(uint32_t *wait) {
+    uint32_t r = 0;
+    *wait = !*wait ? 15000 : *wait >= 60000 ? 120000 : *wait * 2;
+    if (!plat_random(&r, sizeof r)) r = (uint32_t)plat_ms();
+    return *wait - r % (*wait / 4);
+}
+
 static void events(void *arg) {
     Infinity *inf = arg;
-    uint64_t from = plat_ms(), again = from + 15000, looked = 0;
+    uint64_t from = plat_ms(), again = 0, checked = 0;
+    uint32_t wait = 0;
     char old[256];
     while (!atomic_load(&g_stop)) {
         if (!atomic_load(&g_known) && plat_ms() - from > 2000) {   // nothing to tell: nobody is signed in
             atomic_store(&g_known, 1);
             ui_nav_sync();
         }
-        if (plat_ms() >= again) {   // still no server to play on: the list may be there now
-            if (no_server_yet()) infinity_browse(inf);
-            again = plat_ms() + 15000;
-        }
-        if ((!looked || plat_ms() - looked > 15000) && silent(old, sizeof old)) {   // is it in the list, and which others are?
-            infinity_browse(inf);
-            looked = plat_ms();
+        if (plat_ms() - checked > 500) {
+            checked = plat_ms();
+            const int gone_quiet = silent(old, sizeof old);
+            if (!gone_quiet && !no_server_yet()) {
+                wait = 0, again = 0;
+            } else if (!again || checked >= again) {
+                if (again || gone_quiet) infinity_browse(inf);   // (without a server, net_start has just asked)
+                again = checked + net_again_ms(&wait);
+            }
         }
         follow_go_on(0, 0);
         InfinityEvent e = {.size = sizeof e};
@@ -552,6 +602,7 @@ void net_start(void) {
     g_njobs = 0, g_nservers = 0, g_list_failed = 0, g_listed_at = 0;
     g_follow[0] = 0, g_unreadable[0] = 0;
     atomic_store(&g_none_answers, 0);
+    atomic_store(&g_looked_at, 0);
     net_note_set(NULL);
     // What Infinity's Launcher wrote is where the player goes: it is asked for the server on its own pages
     char seat[256], by[8];

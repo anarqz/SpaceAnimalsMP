@@ -169,6 +169,7 @@
  "sfmp.server.looking": "サーバーを探しています…",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} は応答せず、サーバーリストにもうありません。今は {server} でプレイしています。",
  "sfmp.server.next_start": "SpaceAnimalsMP: すでにオンラインです。{server}は次にゲームを起動したときから使われます。",
+ "sfmp.server.no_library": "MODにInfinityのライブラリがないため、プレイするサーバーがありません。MODを入れ直してください。",
  "sfmp.server.none": "サーバーリストを読み込めないため、プレイするサーバーがまだありません。自動で再試行します。接続を確認してください。",
  "sfmp.server.none_answers": "現在、応答する公式サーバーがありません。自動で再試行します。ここでサーバーを選ぶこともできます。",
  "sfmp.server.not_checked": "フレンドは{server}で遊んでいますが、現在サーバー一覧を読み込めず、確認できません。しばらくしてからもう一度試してください。",

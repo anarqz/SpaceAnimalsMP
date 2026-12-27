@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Zerbitzariak bilatzen...",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} zerbitzariak ez du erantzuten eta jada ez dago zerbitzarien zerrendan. Orain hemen jokatzen duzu: {server}.",
  "sfmp.server.next_start": "SpaceAnimalsMP: dagoeneko sarean zaude. Jokoa hurrengoan irekitzean {server} erabiliko da.",
+ "sfmp.server.no_library": "Ez dago jokatzeko zerbitzaririk, modari Infinityren liburutegia falta zaiolako. Instalatu moda berriro.",
  "sfmp.server.none": "Oraindik ez dago jokatzeko zerbitzaririk, ezin baita zerbitzarien zerrenda irakurri. Automatikoki saiatzen da berriro. Egiaztatu konexioa.",
  "sfmp.server.none_answers": "Une honetan ez du zerbitzari ofizialik erantzuten. Automatikoki saiatzen da berriro. Hemen zerbitzari bat ere aukeratu dezakezu.",
  "sfmp.server.not_checked": "Zure laguna {server} zerbitzarian ari da jokatzen, eta orain ezin da zerbitzarien zerrenda irakurri hori egiaztatzeko. Saiatu berriro pixka bat barru.",

@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Servers zoeken…",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} antwoordt niet en staat niet meer in de serverlijst. Je speelt nu op {server}.",
  "sfmp.server.next_start": "SpaceAnimalsMP: je bent al online. Bij de volgende start van het spel wordt {server} gebruikt.",
+ "sfmp.server.no_library": "Er is geen server om op te spelen, omdat de Infinity-bibliotheek in de mod ontbreekt. Installeer de mod opnieuw.",
  "sfmp.server.none": "Er is nog geen server om op te spelen, omdat de serverlijst niet gelezen kan worden. Het wordt vanzelf opnieuw geprobeerd. Controleer je verbinding.",
  "sfmp.server.none_answers": "Er antwoordt nu geen officiële server. Het wordt vanzelf opnieuw geprobeerd. Je kunt hier ook een server kiezen.",
  "sfmp.server.not_checked": "Je vriend speelt op {server}, en de serverlijst kan nu niet worden gelezen om dat na te gaan. Probeer het zo nog eens.",

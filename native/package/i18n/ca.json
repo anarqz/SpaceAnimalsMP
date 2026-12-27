@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Cercant servidors...",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} no respon i ja no és a la llista de servidors. Ara jugues a {server}.",
  "sfmp.server.next_start": "SpaceAnimalsMP: ja estàs jugant en línia. {server} es farà servir la pròxima vegada que obris el joc.",
+ "sfmp.server.no_library": "No hi ha cap servidor on jugar perquè falta la biblioteca d'Infinity al mod. Torna a instal·lar el mod.",
  "sfmp.server.none": "Encara no hi ha cap servidor on jugar perquè no es pot llegir la llista de servidors. Es torna a provar automàticament. Comprova la connexió.",
  "sfmp.server.none_answers": "Ara mateix no respon cap servidor oficial. Es torna a provar automàticament. També pots triar un servidor aquí.",
  "sfmp.server.not_checked": "El teu amic juga a {server}, i ara no es pot llegir la llista de servidors per comprovar-ho. Torna-ho a provar d'aquí a una estona.",

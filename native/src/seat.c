@@ -349,6 +349,9 @@ static void seat_thread(void *arg) {
 
 static int start_locked(void) {
     char seat[256], base[256];
+    plat_lock(&g_id_lock);
+    g_base[0] = 0;   // (another seat of before)
+    plat_unlock(&g_id_lock);
     if (!own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) return 0;
     if (!seatapi_base(seat, base, sizeof base)) {
         sfmp_log("seat: the setting `seat` is not a server address");

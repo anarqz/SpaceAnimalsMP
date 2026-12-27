@@ -290,7 +290,10 @@ static void server_part(const SarUiBuilder *b, const char *server, const char *w
     b->section(b, T(K("sfmp.server.title", "Server")));
     seat_part(b, server, why, state);
     if (net_note(note, sizeof note)) b->text(b, SAR_UI_TONE_WARN, note);
-    if (!server[0] && failed && !n)
+    if (!server[0] && net_missing())
+        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.server.no_library", "There is no server to play on, because Infinity's library is missing from the mod. Install the "
+                                                                   "mod again.")));
+    else if (!server[0] && failed && !n)
         b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.server.none", "There is no server to play on yet, because the server list can't be read. It is tried again by "
                                                              "itself. Check your connection.")));
     else if (!server[0] && net_none_answers())

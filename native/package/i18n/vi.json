@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Đang tìm máy chủ...",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} không trả lời và không còn trong danh sách máy chủ. Bây giờ bạn chơi trên {server}.",
  "sfmp.server.next_start": "SpaceAnimalsMP: bạn đang trực tuyến rồi. Lần mở trò chơi tiếp theo sẽ dùng {server}.",
+ "sfmp.server.no_library": "Không có máy chủ nào để chơi vì mod thiếu thư viện Infinity. Hãy cài lại mod.",
  "sfmp.server.none": "Chưa có máy chủ nào để chơi vì không đọc được danh sách máy chủ. Hệ thống sẽ tự thử lại. Hãy kiểm tra kết nối của bạn.",
  "sfmp.server.none_answers": "Hiện không có máy chủ chính thức nào trả lời. Hệ thống sẽ tự thử lại. Bạn cũng có thể chọn một máy chủ ở đây.",
  "sfmp.server.not_checked": "Bạn của bạn đang chơi trên {server}, nhưng hiện không thể đọc danh sách máy chủ để kiểm tra. Hãy thử lại sau giây lát.",

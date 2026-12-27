@@ -169,6 +169,7 @@
  "sfmp.server.looking": "Looking for servers...",
  "sfmp.server.moved": "SpaceAnimalsMP: {old} doesn't answer and isn't in the server list any more. You play on {server} now.",
  "sfmp.server.next_start": "SpaceAnimalsMP: you are online already. The next start of the game uses {server}.",
+ "sfmp.server.no_library": "There is no server to play on, because Infinity's library is missing from the mod. Install the mod again.",
  "sfmp.server.none": "There is no server to play on yet, because the server list can't be read. It is tried again by itself. Check your connection.",
  "sfmp.server.none_answers": "No official server answers right now. It is tried again by itself. You can also choose a server here.",
  "sfmp.server.not_checked": "Your friend plays on {server}, and the server list can't be read right now to look it up. Try again in a moment.",
