@@ -72,7 +72,7 @@ int autopilot_parse(const char *line) {
 }
 
 static void read_file(void) {
-    FILE *f = fopen(g_path, "rb");
+    FILE *f = sfmp_fopen(g_path, "rb");
     if (!f) return;
     if (fseek(f, 0, SEEK_END) == 0 && ftell(f) < g_offset) g_offset = 0;   // the test started a new file
     fseek(f, g_offset, SEEK_SET);
@@ -117,8 +117,8 @@ void autopilot_install(void) {
     }
     const char *inst = g_api->cfg_get ? g_api->cfg_get("RECOMP_INSTANCE") : NULL;
     int n = inst && atoi(inst) > 0 ? atoi(inst) : 1;
-    snprintf(g_path, sizeof g_path, "%s/autopilot-%d.txt", g_api->mod_dir, n);
-    FILE *f = fopen(g_path, "wb");   // commands of an earlier run are not played again
+    snprintf(g_path, sizeof g_path, "%s/autopilot-%d.txt", sfmp_folder(), n);
+    FILE *f = sfmp_fopen(g_path, "wb");   // commands of an earlier run are not played again
     if (f) fclose(f);
     g_api->input_filter(filter, NULL);
     sfmp_log("autopilot: on, commands from %s", g_path);

@@ -58,12 +58,13 @@ uint32_t ui_welcome_logo(void) { return plat_load(&g_logo); }
 static void page_put(const SarUiApi *ui);
 
 static uint32_t load_texture(const SarUiApi *ui, const char *name, int32_t *w_out, int32_t *h_out) {
-    char path[1100];
-    const char *mod = g_api->mod_dir;
-    if (!mod || !mod[0] || snprintf(path, sizeof path, "%s/assets/%s", mod, name) >= (int)sizeof path) return 0;
+    char path[SFMP_PATH + 80];
+    if (snprintf(path, sizeof path, "%s/assets/%s", sfmp_folder(), name) >= (int)sizeof path) return 0;
     uint8_t *bytes = malloc(FILE_MAX);
     if (!bytes) return 0;
-    long n = plat_read_file(path, bytes, FILE_MAX);
+    FILE *f = sfmp_fopen(path, "rb");
+    long n = f ? (long)fread(bytes, 1, FILE_MAX, f) : -1;
+    if (f) fclose(f);
     int w = 0, h = 0, comp = 0;
     uint8_t *rgba = NULL;
     if (n > 0 && n < FILE_MAX && stbi_info_from_memory(bytes, (int)n, &w, &h, &comp) && w > 0 && h > 0 && w <= SIDE_MAX &&

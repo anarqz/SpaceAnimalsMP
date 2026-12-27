@@ -381,15 +381,13 @@ void net_start(void) {
         sfmp_log("net: no worker thread");
     }
 
-    const char *dir = g_api && g_api->mod_dir ? g_api->mod_dir : ".";
-    char path[700], folder[700], version[64];
+    char path[SFMP_PATH + 20], folder[SFMP_PATH], version[64];
 #ifdef _WIN32
-    snprintf(path, sizeof path, "%s/infinity.dll", dir);
-    for (char *c = path; *c; c++) if (*c == '/') *c = '\\';
+    snprintf(path, sizeof path, "%s/infinity.dll", sfmp_folder());
 #else
-    snprintf(path, sizeof path, "%s/libinfinity.so", dir);
+    snprintf(path, sizeof path, "%s/libinfinity.so", sfmp_folder());
 #endif
-    g_library = plat_dl_open(path);
+    g_library = sfmp_dl_open(path);
     if (!infinity_load(g_library, plat_dl_sym)) {
         sfmp_log("infinity: %s is missing or too old (%lu): no Infinity account, friends or server list", path, plat_last_error());
         atomic_store(&g_missing, 1);
@@ -397,12 +395,14 @@ void net_start(void) {
         return;
     }
     // The game's own key: with the mod's data. A second copy of the game on this computer is another player's.
-    if (!plat_getenv("SFMP_DATA_DIR", folder, sizeof folder) || !folder[0])
-        plat_user_data_dir(folder, sizeof folder, NPLN_PRODUCT_ID);
+    if (!sfmp_data_folder(folder, sizeof folder)) {   // no HOME: with the mod itself
+        snprintf(folder, sizeof folder, "%s", sfmp_folder());
+        sfmp_log("infinity: this computer names no folder for the mod's data: its own is taken");
+    }
     if (g_cfg.slot > 1) {
         size_t n = strlen(folder);
         snprintf(folder + n, sizeof folder - n, "/player%d", g_cfg.slot);
-        if (!plat_getenv("INFINITY_ACCOUNTS_DIR", NULL, 0)) plat_setenv("INFINITY_ACCOUNTS_DIR", folder);
+        if (!plat_getenv("INFINITY_ACCOUNTS_DIR", NULL, 0)) sfmp_env_folder_set("INFINITY_ACCOUNTS_DIR", folder);
     }
     plat_mkdirs(folder);
     snprintf(version, sizeof version, "%s", SFMP_VERSION);

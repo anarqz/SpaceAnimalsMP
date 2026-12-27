@@ -2,7 +2,7 @@
 // Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
-// The mod's log: <mod_dir>/starfoxmp.log, new at each start, flushed per line (a crash keeps everything before it).
+// The mod's log: <the mod's folder>/starfoxmp.log, new at each start, flushed per line (a crash keeps everything before it).
 // sfmp_log also goes to the runtime's recomp_run.log, which the launcher's bug report collects.
 #include "sfmp.h"
 
@@ -28,13 +28,13 @@ static FILE *g_file;
 
 void sfmp_log_open(void) {
     if (g_file || !g_api || !g_api->mod_dir) return;
-    char path[1024];
+    char path[SFMP_PATH + 40];
     // instance N > 1 of the runtime (RECOMP_INSTANCE) keeps its own log next to the first's: starfoxmp-N.log
     const char *inst = g_api->cfg_get ? g_api->cfg_get("RECOMP_INSTANCE") : NULL;
     int n = inst ? atoi(inst) : 0;
-    if (n > 1) snprintf(path, sizeof path, "%s/starfoxmp-%d.log", g_api->mod_dir, n);
-    else snprintf(path, sizeof path, "%s/starfoxmp.log", g_api->mod_dir);
-    g_file = fopen(path, "w");
+    if (n > 1) snprintf(path, sizeof path, "%s/starfoxmp-%d.log", sfmp_folder(), n);
+    else snprintf(path, sizeof path, "%s/starfoxmp.log", sfmp_folder());
+    g_file = sfmp_fopen(path, "w");
 }
 
 void sfmp_log_close(void) {

@@ -10,6 +10,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "sar_plugin.h"
 
@@ -30,6 +31,8 @@
 //   online  the game's online services go to a SpaceAnimalsMP lobby (online.c), and trace's logging stays on for errors
 typedef enum { SFMP_OFF = 0, SFMP_TRACE = 1, SFMP_ONLINE = 2 } SfmpMode;
 
+#define SFMP_PATH 4096   // room for a file's whole name
+
 typedef struct SfmpConfig {
     SfmpMode mode;
     int net;                // trace: the mod's network on (netsock.c; online always has it)
@@ -42,7 +45,7 @@ typedef struct SfmpConfig {
     int slot;               // 1 or 2: which local test player this instance is (setting "slot", SFMP_PLAYER, else the
                             // runtime's RECOMP_INSTANCE); picks the dev token so one lobby tells two instances apart
     char ticket[1024];      // the lobby ticket the game presents as its account token (seat API); empty: a dev token
-    char ca_file[512];      // the lobby's CA (PEM or DER); default <mod_dir>/lobby-ca.pem; the server's own replaces it
+    char ca_file[SFMP_PATH];   // the lobby's CA (PEM or DER); default <the mod's folder>/lobby-ca.pem; the server's own replaces it
 } SfmpConfig;
 
 extern const SarPluginApi *g_api;
@@ -58,7 +61,19 @@ extern SfmpConfig g_cfg;
 void sfmp_config_load(void);
 const char *sfmp_mode_name(SfmpMode m);
 
-// log.c: <mod_dir>/starfoxmp.log (truncated at each start) and, for sfmp_log, the runtime's log too
+// folder.c: names of files and folders, UTF-8 as Infinity's library and parts take them. SpaceAnimalsRecomp's own names are in
+// the ANSI code page on Windows: never mod_dir as it is.
+const char *sfmp_folder(void);                                    // the mod's folder: mods/starfoxmp
+int sfmp_data_folder(char *out, size_t cap);                      // the mod's data (SFMP_DATA_DIR); 0 and "": this computer names none
+int sfmp_utf8(const char *name, char *out, size_t cap);           // a name of the runtime's or the settings', in UTF-8
+FILE *sfmp_fopen(const char *path, const char *mode);             // these three: also names longer than MAX_PATH
+void *sfmp_dl_open(const char *path);
+void sfmp_remove(const char *path);
+int sfmp_env_folder(const char *name, char *out, size_t cap);     // 1: the variable is set, and has a folder
+void sfmp_env_folder_set(const char *name, const char *folder);
+size_t sfmp_up(char *path);                                       // cuts the last name off; the length that is left
+
+// log.c: <the mod's folder>/starfoxmp.log (truncated at each start) and, for sfmp_log, the runtime's log too
 void sfmp_log_open(void);
 void sfmp_log(const char *fmt, ...);     // both logs
 void sfmp_trace(const char *fmt, ...);   // the mod's log only (high volume)

@@ -68,12 +68,12 @@ static const char *update_text(void *user, const char *key, const char *english)
 // ask: look for a release now and then by itself. closing: the player is closing the game, so there is nothing to quit,
 // and the updater must not start it again: without a quit it installs at once and the next start loads the new files.
 static void updates_open(int ask, int closing) {
-    char data[700];
-    int elsewhere = plat_getenv("SFMP_DATA_DIR", data, sizeof data) && data[0];
+    char data[SFMP_PATH];
+    int elsewhere = sfmp_env_folder("SFMP_DATA_DIR", data, sizeof data);
     InfinityUpdateConfig c = {
         .size = sizeof c,
         .flags = (ask ? INFINITY_UPDATE_ASK : 0u) | (is("update_channel", "alpha") ? INFINITY_UPDATE_TRIALS : 0u),
-        .version = SFMP_VERSION, .mod_folder = g_api->mod_dir, .data_folder = elsewhere ? data : NULL,
+        .version = SFMP_VERSION, .mod_folder = sfmp_folder(), .data_folder = elsewhere ? data : NULL,
         .changed = closing ? NULL : update_changed, .log = sfmp_common_log, .quit = closing || !g_api->quit ? NULL : update_quit, .text = update_text,
     };
     if (infinity_update_open(&c) && !closing) update_changed(NULL);   // what it knew already

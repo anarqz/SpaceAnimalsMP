@@ -72,7 +72,7 @@ int online_set_ca(const char *pem) {
 
 // PEM -> DER (the first certificate), or the file as it is when it is already DER.
 static int load_ca(const char *path) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = sfmp_fopen(path, "rb");
     if (!f) return 0;
     static unsigned char buf[16385];
     size_t n = fread(buf, 1, sizeof buf - 1, f);

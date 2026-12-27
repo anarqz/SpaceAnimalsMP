@@ -69,6 +69,6 @@ void sfmp_config_load(void) {
     if (get("slot", "SFMP_PLAYER", v, sizeof v)) g_cfg.slot = atoi(v) == 2 ? 2 : 1;
     else if (instance) g_cfg.slot = atoi(instance) == 2 ? 2 : 1;
     if (!get("ticket", "SFMP_TICKET", g_cfg.ticket, sizeof g_cfg.ticket)) g_cfg.ticket[0] = 0;
-    if (!get("ca", "SFMP_CA", g_cfg.ca_file, sizeof g_cfg.ca_file) || !g_cfg.ca_file[0])
-        snprintf(g_cfg.ca_file, sizeof g_cfg.ca_file, "%s/lobby-ca.pem", g_api && g_api->mod_dir ? g_api->mod_dir : ".");
+    if (!get("ca", "SFMP_CA", v, sizeof v) || !v[0] || !sfmp_utf8(v, g_cfg.ca_file, sizeof g_cfg.ca_file))
+        snprintf(g_cfg.ca_file, sizeof g_cfg.ca_file, "%s/lobby-ca.pem", sfmp_folder());
 }
