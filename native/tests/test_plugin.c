@@ -2623,10 +2623,15 @@ static void test_private(void) {
     static const char *const kHome[] = {"http://localhost:7001", "https://LocalHost", "http://sfmp.localhost:1", "http://127.0.0.1:7001", "http://10.1.2.3",
                                         "http://172.16.0.1:7001", "http://172.31.255.1", "http://192.168.0.7:7001/", "http://169.254.3.4", "http://[fc00::1]:7001",
                                         "http://[fd12:3456::1]", "http://[FE80::1]:7001", "http://[febf::1]", "http://[::1]:7001", "http://gamepc:7001",
-                                        "https://gamepc.local", "http://GamePC.Local.:7001"};
+                                        "https://gamepc.local", "http://GamePC.Local.:7001",
+                                        "http://100.64.0.1:7001", "http://100.127.255.1", "http://gamepc.lan:7001", "https://gamepc.home.arpa", "https://play.GamePC.internal",
+                                        "http://[::ffff:192.168.0.7]:7001", "http://[::FFFF:10.1.2.3]", "http://[::ffff:c0a8:7]:7001", "http://[::ffff:7f00:1]",
+                                        "http://[0:0:0:0:0:ffff:6440:1]"};
     static const char *const kOut[] = {"http://203.0.113.5:7001", "http://172.15.0.1", "http://172.32.0.1:7001", "http://192.169.0.1", "http://11.0.0.1", "http://169.253.0.1",
                                        "http://[2001:db8::1]:7001", "http://[fec0::1]", "http://[fc::1]", "https://play.example", "https://local.example", "https://10.example.net",
-                                       "https://192.168.0.1.example.net", "https://localhost.example"};
+                                       "https://192.168.0.1.example.net", "https://localhost.example",
+                                       "http://100.63.0.1", "http://100.128.0.1:7001", "https://lan.example", "https://gamepc.plan", "https://my-lan.example", "https://arpa.example",
+                                       "https://home.arpa.example", "https://internal.example", "http://[::ffff:203.0.113.5]:7001", "http://[::ffff:cb00:7105]", "http://[::fffe:a00:1]"};
     for (int i = 0; i < (int)(sizeof kHome / sizeof kHome[0]); i++) {
         CHECK(net_private(kHome[i]));
         if (!net_private(kHome[i])) fprintf(stderr, "%s\n", kHome[i]);

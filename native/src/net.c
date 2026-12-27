@@ -231,6 +231,9 @@ static int listed(const char *address) {   // g_lock held
     return 0;
 }
 
+static int private_v4(unsigned a, unsigned b) {   // its first two numbers. 100.64.0.0/10: a provider's or a VPN's own network
+    return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b >= 64 && b <= 127);
+}
 int net_private(const char *address) {
     char host[256];
     unsigned a, b, c, d;
@@ -241,6 +244,12 @@ int net_private(const char *address) {
         for (p++; *p && *p != ']' && n + 1 < sizeof host; p++) host[n++] = (char)tolower((unsigned char)*p);
         host[n] = 0;
         if (!strcmp(host, "::1")) return 1;
+        const char *v4 = !strncmp(host, "::ffff:", 7) ? host + 7 : !strncmp(host, "0:0:0:0:0:ffff:", 15) ? host + 15 : NULL;
+        if (v4) {   // an IPv4 address in IPv6's clothes, with dots or as two numbers
+            int end = 0;
+            if (sscanf(v4, "%x:%x%n", &a, &b, &end) == 2 && end && !v4[end]) return private_v4(a >> 8 & 255, a & 255);
+            return sscanf(v4, "%u.%u.%u.%u", &a, &b, &c, &d) == 4 && private_v4(a, b);
+        }
         return strcspn(host, ":") == 4 && (!strncmp(host, "fc", 2) || !strncmp(host, "fd", 2) || (!strncmp(host, "fe", 2) && strchr("89ab", host[2])));
     }
     size_t n = 0;
@@ -248,9 +257,15 @@ int net_private(const char *address) {
     while (n && host[n - 1] == '.') n--;
     host[n] = 0;
     if (host[strspn(host, "0123456789.")] == 0 && sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) == 4)
-        return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
-    const char *last = strrchr(host, '.');
-    return !last || !strcmp(last, ".local") || !strcmp(last, ".localhost");
+        return private_v4(a, b);
+    if (!strchr(host, '.')) return 1;
+    static const char *const kHome[] = {".local", ".localhost", ".lan", ".home.arpa", ".internal"};
+    n = strlen(host);
+    for (int i = 0; i < (int)(sizeof kHome / sizeof kHome[0]); i++) {
+        const size_t k = strlen(kHome[i]);
+        if (n > k && !strcmp(host + n - k, kHome[i])) return 1;
+    }
+    return 0;
 }
 
 // 1 when the server in use doesn't answer, and it is not one that has to stay: the developer's, the one Infinity's Launcher
