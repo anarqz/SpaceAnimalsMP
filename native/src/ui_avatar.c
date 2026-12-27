@@ -16,7 +16,7 @@
 
 #include "sfmp.h"
 
-#include "online/core.h"
+#include "net.h"
 #include "plat.h"
 #include "plat_http.h"
 #include "seatapi.h"
@@ -108,7 +108,7 @@ static int want_job(void) {
 }
 
 static void post(int gen) {
-    if (online_core_post(job, (void *)(intptr_t)gen)) return;
+    if (net_post(job, (void *)(intptr_t)gen)) return;
     plat_lock(&g_lock);   // the worker does not take it (stopping, or full): asked again by the next build
     if (gen == g_gen) g_busy = 0;
     plat_unlock(&g_lock);

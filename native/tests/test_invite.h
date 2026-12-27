@@ -7,8 +7,10 @@
 #include "seatapi.h"
 
 void invite_friends_set(const SeatApiFriends *f);
-size_t invite_post_body(char *json, size_t cap, const char *game);
-void invite_posted(int ok);
+size_t invite_text(char *out, size_t cap, uint64_t now);
+void invite_exchanged(int ok, int (*present)(const char *name));
+int invite_read(const char *body, const char *me);
+int invite_present(const char *answer, const char *who);
 void invite_deliver(const char *from, const unsigned char *data, size_t len);
 void invite_reset(void);
 
@@ -110,14 +112,31 @@ static void add_friend(SeatApiFriends *f, const char *name, const char *state) {
     snprintf(f->friends[f->nfriends++].state, sizeof f->friends[0].state, "%s", state);
 }
 
+static int everybody(const char *name) { (void)name; return 1; }
+static int nobody(const char *name) { (void)name; return 0; }
+// The text the friends read now: 1 with an invitation in it, and then its data and names are `want` ("0a0b;Bia").
+static int invites(const char *want) {
+    static char text[1100];
+    invite_text(text, sizeof text, plat_ms());
+    if (!want) return strcmp(text, "1") != 0;
+    unsigned id = 0;
+    int at = 0;
+    if (sscanf(text, "1;%8x;%n", &id, &at) != 1 || !id || !at || strcmp(text + at, want)) {
+        fprintf(stderr, "the invitation is %s, not 1;<id>;%s\n", text, want);
+        return 0;
+    }
+    return 1;
+}
+
 static void test_invite_ui(void) {
     const uint64_t A = 1ull << SAR_PAD_A, B = 1ull << SAR_PAD_B, X = 1ull << SAR_PAD_X;
     static const unsigned char data[4] = {0x0a, 0x0b, 0x0c, 0x0d};
     unsigned char out[8];
-    char json[4096], from[32];
+    char from[32];
     static InviteFriend list[8];
     static SeatApiFriends f;
     int status;
+    char text[1100], answer[1400];
 
     // the hold: a button already down does not count, a second of A accepts, letting go starts over, B declines
     InviteHold h = {0};
@@ -149,7 +168,7 @@ static void test_invite_ui(void) {
     invite_runtime(1, 1, 1);
     CHECK(g_inv_build != NULL && g_inv_present == SAR_UI_PRESENT_POPUP && g_pad_fn != NULL && invite_ui_can_ask());
     invite_begin(data, 3);
-    CHECK(g_popups == 1 && invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(g_popups == 1 && !invites(NULL));
     picker();
     CHECK(g_built.busy == 1 && g_built.items == 0);                      // the list is on its way
     add_friend(&f, "zoe", "offline");
@@ -166,7 +185,7 @@ static void test_invite_ui(void) {
     CHECK(g_built.items == 5 && g_built.busy == 0 && strstr(g_text, "2 of your 5 friends are in the game") != NULL);
     const char *ana = strstr(g_text, "Ana\n"), *cid = strstr(g_text, "cid\n"), *bia = strstr(g_text, "Bia\n"), *zoe = strstr(g_text, "zoe\n");
     CHECK(ana && cid && bia && zoe && ana < cid && cid < bia && bia < zoe);
-    CHECK(strstr(g_text, "Cancel") != NULL && invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(strstr(g_text, "Cancel") != NULL && !invites(NULL));
     // an Identity Provider says the game: who plays another one is not in this one, and gets no invitation to it
     static SeatApiFriends g;
     g = f;
@@ -185,7 +204,7 @@ static void test_invite_ui(void) {
     g_press = "f:cid";
     picker();
     CHECK(strstr(g_text, "1 of your 5 friends is in the game") && strstr(g_text, "Playing SpaceAnimalsMP") && strstr(g_text, "Playing MKW"));
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(!invites(NULL));
     for (int i = 0; i < g.nfriends; i++) g.friends[i].game_name[0] = 0;
     invite_friends_set(&g);
     picker();
@@ -195,43 +214,46 @@ static void test_invite_ui(void) {
     picker();
     g_press = "f:zoe";
     picker();
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") > 0 && !strcmp(json, "{\"to\":[\"cid\",\"zoe\"],\"game\":\"spaceanimalsmp\",\"data\":\"0a0b0c\"}"));
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);                     // on its way: not sent twice
-    invite_posted(1);
+    CHECK(invites("0a0b0c;cid,zoe"));
+    invite_exchanged(1, everybody);
     invite_friends(list, 8, &status);
     CHECK(list[1].sent == INVITE_SENT && list[4].sent == INVITE_SENT && list[0].sent == INVITE_NOT_SENT);
-    g_press = "f:cid";                                                   // invited already: nothing more goes
+    g_press = "f:cid";                                                   // invited already: it stands as it is
     picker();
-    CHECK(strstr(g_text, "Done") != NULL && invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
-    g_press = "f:Bia";                                                   // a refusal of the server's can be tried again
+    CHECK(strstr(g_text, "Done") != NULL && invites("0a0b0c;cid,zoe"));
+    g_press = "f:Bia";                                                   // who isn't there to read it can be asked again
     picker();
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") > 0 && strstr(json, "[\"Bia\"]") != NULL);
-    invite_posted(0);
+    CHECK(invites("0a0b0c;cid,Bia,zoe"));
+    invite_exchanged(1, nobody);
     picker();
-    CHECK(strstr(g_text, "did not take an invitation") != NULL);
+    CHECK(strstr(g_text, "An invitation did not get there") != NULL && invites("0a0b0c;cid,zoe"));
     g_press = "f:Bia";
     picker();
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") > 0);
-    invite_posted(-1);                                                   // the token lapsed: the same friend again
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") > 0 && strstr(json, "[\"Bia\"]") != NULL);
-    invite_posted(1);
+    CHECK(invites("0a0b0c;cid,Bia,zoe"));
+    invite_exchanged(-1, everybody);                                     // the server was busy: the same friend again
+    CHECK(invites("0a0b0c;cid,Bia,zoe"));
+    invite_exchanged(1, everybody);
+    invite_friends(list, 8, &status);
+    CHECK(list[2].sent == INVITE_SENT);
+    invite_text(text, sizeof text, plat_ms() + 400000);                  // it is over: they can be invited again
+    invite_friends(list, 8, &status);
+    CHECK(!strcmp(text, "1") && list[1].sent == INVITE_NOT_SENT && list[2].sent == INVITE_NOT_SENT);
     g_press = "invite.done";
     picker();
     CHECK(g_popup_closed == 1);
     // a new invitation: nobody has it yet, and closing the picker without a choice sends nothing
     invite_begin(data, 4);
-    CHECK(g_popups == 2 && invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(g_popups == 2 && !invites(NULL));
     invite_friends(list, 8, &status);
     CHECK(list[1].sent == INVITE_NOT_SENT && list[2].sent == INVITE_NOT_SENT);
-    CHECK(invite_send_to("nobody") == 0 && invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(invite_send_to("nobody") == 0 && !invites(NULL));
 
     // a runtime without popups: every friend, as before
     invite_runtime(0, 1, 1);
     CHECK(g_inv_build == NULL);
     invite_begin(data, 2);
-    CHECK(g_popups == 0 && invite_post_body(json, sizeof json, "spaceanimalsmp") > 0 && !strcmp(json, "{\"to\":[],\"game\":\"spaceanimalsmp\",\"data\":\"0a0b\"}"));
-    invite_posted(1);
-    CHECK(invite_post_body(json, sizeof json, "spaceanimalsmp") == 0);
+    CHECK(g_popups == 0 && invites("0a0b;*"));
+    invite_exchanged(1, everybody);
 
     // the notification: an invitation waits for the player; A held a second hands it to the game
     invite_runtime(1, 1, 1);
@@ -347,5 +369,33 @@ static void test_invite_ui(void) {
     CHECK(!invite_ui_can_ask());
     invite_deliver("FoxMcCloud", data, 4);
     CHECK(invite_pending() && invite_pop(out, sizeof out) == 4);
+
+    // what the friends' texts say, in the server's answer: an invitation that names this player, told once
+    static const struct { int told; const char *data, *from; } kSaid[] = {
+        {1, "1;0000002a;0a0b;foxmccloud,Bia", "Falco"}, {0, "1;0000002a;0a0b;foxmccloud,Bia", "Falco"},   // it stands: not again
+        {1, "1;0000002a;0a0b;*", "Bia"}, {1, "1;0000002b;0A0B;FoxMcCloud", "Falco"},
+        {0, "1;0000002c;0a0b;Slippy,FoxMcCloudy", "Falco"}, {0, "1;0000002d;0a0b;", "Falco"}, {0, "1", "Falco"}, {0, "", "Falco"},
+        {0, "1;0000002e;0a0;*", "Falco"}, {0, "1;0000002f;zz0b;*", "Falco"}, {0, "1;00000000;0a0b;*", "Falco"}, {0, "1;30;0a0b;*", "Falco"},
+        {0, "2;00000031;0a0b;*", "Falco"}, {0, "1;00000032;;*", "Falco"}, {0, "1;00000033;0a0b", "Falco"}};
+    for (size_t i = 0; i < sizeof kSaid / sizeof kSaid[0]; i++) {
+        snprintf(answer, sizeof answer, i % 2 ? "{\"friends\":[{\"data\":\"%s\",\"name\":\"%s\"}]}" : "{\"friends\": [{\"data\": \"%s\", \"name\": \"%s\"}, {\"name\": \"Rob\"}]}",
+                 kSaid[i].data, kSaid[i].from);
+        int told = invite_read(answer, "FoxMcCloud");
+        if (told != kSaid[i].told) fprintf(stderr, "case %d: %s\n", (int)i, answer);
+        CHECK(told == kSaid[i].told && invite_pending() == told);
+        if (told) CHECK(invite_pop(out, sizeof out) == 2 && out[0] == 0x0a && out[1] == 0x0b);
+    }
+    CHECK(invite_read("", "FoxMcCloud") == 0 && invite_read("{\"friends\":[]}", "FoxMcCloud") == 0 && invite_read("{\"friends\":[{\"name\"", "FoxMcCloud") == 0);
+    // who is there to read one: seated on the server, with a mod that knows of them
+    static const char kThere[] = "{\"friends\":[{\"name\":\"Ana\",\"data\":\"1\"},{\"name\":\"Old\",\"data\":\"\"},{\"name\":\"Bia\",\"data\":\"1;0000002a;0a;*\"}]}";
+    CHECK(invite_present(kThere, "ana") && invite_present(kThere, "Bia") && !invite_present(kThere, "Old") && !invite_present(kThere, "zoe"));
+    // the longest invitation of the game, from one player's text to the other's game
+    static unsigned char most[INVITE_DATA_MAX], back[INVITE_DATA_MAX + 1];
+    for (int i = 0; i < INVITE_DATA_MAX; i++) most[i] = (unsigned char)(i * 7);
+    invite_begin(most, sizeof most);
+    size_t n = invite_text(text, 1025, plat_ms());
+    CHECK(n == strlen(text) && n <= 1024);
+    snprintf(answer, sizeof answer, "{\"friends\":[{\"name\":\"Falco\",\"data\":\"%s\"}]}", text);
+    CHECK(invite_read(answer, "FoxMcCloud") == 1 && invite_pop(back, sizeof back) == sizeof most && !memcmp(back, most, sizeof most));
     invite_reset();
 }

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
-// The ONLINE tab's parts: ui.c registers the tab, its page and the sidebar; ui_account.c has Account (NPLN's shared
-// Account page), ui_online.c where the setup stands; ui_friends.c the friends drawer.
+// The ONLINE tab's parts: ui.c registers the tab, its page and the sidebar; ui_account.c has Account (Infinity's account
+// page, the servers), ui_online.c where the setup stands; ui_friends.c the friends drawer.
 #ifndef SFMP_UI_ONLINE_H
 #define SFMP_UI_ONLINE_H
 
@@ -36,14 +36,15 @@ uint32_t ui_welcome_logo(void);                // the logo's texture, 0 while th
 void ui_welcome_cover(float w, float h, float pw, float ph, float uv[4]);
 
 // ---- ui_online.c
-// Where the setup stands: the first step that is not settled, DONE once the player is connected (a server, a gamertag
-// on it, its privacy policy accepted), UNKNOWN until the settings were read.
+// Where the setup stands: the first step that is not settled, DONE once the player is set up (a server, who they are, and
+// on a server with accounts of its own its privacy policy accepted), UNKNOWN until Infinity said who is signed in.
 enum { UI_STEP_UNKNOWN = -1, UI_STEP_SERVER, UI_STEP_ACCOUNT, UI_STEP_PRIVACY, UI_STEP_DONE };
 int ui_online_step(void);
 
-// ---- ui_account.c: Account, NPLN's shared Infinity Account page (Join with Discord, the official server, the rules)
+// ---- ui_account.c: Account, who plays (Infinity's account page, or the server's own accounts) and the servers
 void ui_account_build(const SarUiBuilder *b, void *user);   // the sidebar's Account entry
-int ui_account_register(const SarUiApi *ui);                // the policy's drawer and the Infinity engine; 1 registered
+void ui_account_start(void);                                // a new UI: nothing of the last one is there any more
+void ui_account_closed(void);                               // the runtime closed the mod's UI
 
 // ---- ui_friends.c
 #define UI_FRIENDS_PAGE "sfmp.friends"
@@ -52,11 +53,7 @@ void ui_friends_entry_build(const SarUiBuilder *b, void *user);   // Friends in 
 int ui_friends_requests(void);                                 // friend requests waiting for the player: the badge
 void ui_friends_changed(void);                                 // the friends service's view changed: the toasts
 void ui_friends_reset(void);
-uint32_t ui_friends_my_avatar(const char *name);               // the player's own Discord avatar (a build); 0: initials
-
-// ---- ui_discord_link.c: DISCORD_REQUIRED, the popup that sends the player to #my-account in the Infinity Discord server
-int ui_discord_link_register(const SarUiApi *ui);   // the popup's page; 1 registered
-void ui_discord_link_closed(void);                  // the runtime closed the mod's UI
+void ui_friends_invited(const char *from, const char *where);  // an invitation of Infinity's: the toast
 
 // ---- ui_avatar.c: friends' Discord avatars, loaded from Discord's CDN when the drawer shows them
 uint32_t ui_avatar_texture(const char *url);   // a build: the picture's texture, 0 while there is none (initials)

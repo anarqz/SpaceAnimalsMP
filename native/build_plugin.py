@@ -8,19 +8,21 @@
     python native/build_plugin.py [--target windows|linux|all] [--package] [--install GAMEDIR] [--debug]
     python native/build_plugin.py --test
 
-Writes native/build/mods/starfoxmp/ (mod.json, hooks.txt, plugin/starfoxmp.dll|.so, i18n/<lang>.json, assets/, and the mod's updater:
-starfoxmp-updater.exe, or starfoxmp-updater with starfoxmp-updater.sh on Linux) and, with --package,
+Writes native/build/mods/starfoxmp/ (mod.json, hooks.txt, plugin/starfoxmp.dll|.so, i18n/<lang>.json, assets/, the mod's updater:
+starfoxmp-updater.exe, or starfoxmp-updater with starfoxmp-updater.sh on Linux, and Infinity's library) and, with --package,
 native/build/starfoxmp-mod-<version>.zip, which extracts into SpaceAnimalsRecomp's mods folder and is the asset the
 updater downloads. --install copies the mod folder into <GAMEDIR>/mods/. --test builds and runs the plugin's tests
-against a fake runtime (tests/test_plugin.c) and a fake seat server on 127.0.0.1.
+against a fake runtime (tests/test_plugin.c) and a fake seat server on 127.0.0.1, and tests/online.py, where the same
+program plays on this repository's own server with a whole Infinity on this computer.
 
-The mod's game-independent modules are the NPLN mod core's (npln/mod-core, a git submodule: `git submodule update
---init`), built here as SpaceAnimalsMP (PRODUCT). Its own tests are run there: python npln/mod-core/modcore.py --test.
+Two git submodules (`git submodule update --init`): infinity-sdk, the player's account, friends, invitations, server
+list, updater and bug report; and npln/mod-core, the client of the seat server. Each has its own tests.
 
-SpaceAnimalsMP's releases are not signed: the mod and its updater are built without a release key (the mod core's
-NPLN_RELEASE_KEY), so a release is the zip and SHA256SUMS, and the updater checks the zip's SHA-256 against that list
-(tools/release/release.py writes both; .github/workflows/release.yml runs it for a tag).
-Needs Zig 0.15 (--zig PATH, else zig on PATH, else ~/tools/zig-x86_64-windows-0.15.2/zig.exe).
+SpaceAnimalsMP's releases are not signed: the mod and its updater are built without a release key, so a release is the
+zip and SHA256SUMS, and the updater checks the zip's SHA-256 against that list (tools/release/release.py writes both;
+.github/workflows/release.yml runs it for a tag).
+Needs Zig 0.15 (--zig PATH, else zig on PATH, else ~/tools/zig-x86_64-windows-0.15.2/zig.exe) and Rust; for the Linux
+library also cargo-zigbuild and `rustup target add x86_64-unknown-linux-gnu`.
 """
 import argparse
 import json
@@ -40,37 +42,105 @@ BUILD = HERE / "build"
 CORE_DIR = ROOT / "npln" / "mod-core"
 if not (CORE_DIR / "modcore.py").exists():
     sys.exit("npln/mod-core is not here: git submodule update --init")
+SDK = ROOT / "infinity-sdk"
+if not (SDK / "parts" / "parts.py").exists():
+    sys.exit("infinity-sdk is not here: git submodule update --init")
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(CORE_DIR))
+sys.path[:0] = [str(CORE_DIR), str(SDK / "parts")]
 import modcore  # noqa: E402
+import parts  # noqa: E402
 
 MOD_ID = "starfoxmp"
 GAME_ID = "spaceanimalsmp"   # at the Beholder and the Identity Provider
+# The App ID of the mod's app on Infinity's site: no secret
+APP_ID = "app_starfoxmp_44c87e1b20bd45243dd04f7d"
 MOD_NAME = "SpaceAnimalsMP"
-MOD_REPO = "InfinityMP/SpaceAnimalsMP"   # update.c's REPO
-RUNTIME_NAME = "SpaceAnimalsRecomp"
-# SpaceAnimalsMP's names in the mod core (npln/mod-core/src/product.h)
-PRODUCT = modcore.product_defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env="SFMP",
-                                  runtime=RUNTIME_NAME, game=GAME_ID,
+MOD_REPO = "InfinityMP/SpaceAnimalsMP"   # the updater's
+ENV = "SFMP"
+JOBS = 4   # cargo's
+# SpaceAnimalsMP's names in the mod core (npln/mod-core/src/product.h) and in Infinity's parts (infinity_product.h)
+SDK_NAMES = parts.defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV)
+PRODUCT = modcore.product_defines(id=MOD_ID, game=GAME_ID,
                                   # the official server, on infinitymp.dev since 0.3.5
                                   default_server="https://spaceanimalsmp.infinitymp.dev",
                                   # its old addresses, the oldest first (whose key its kept profiles stay under): the
                                   # plain address of 2026-12-10 and its anarqz.dev name of 2026-12-16 (both still answer)
                                   retired_server="http://216.238.102.237:7001,https://spaceanimalsmp.anarqz.dev")
+PRODUCT += [*SDK_NAMES, f'-DSFMP_APP_ID="{APP_ID}"']
 SOURCES = ["plugin.c", "config.c", "log.c", "prof.c", "hostmap.c", "nettrace.c", "online.c", "netsock.c", "sdkcrypto.c", "fiber.c", "features.c",
-           "autopilot.c", "seat.c", "invite.c", "invite_ui.c", "chat.c", "ui.c", "ui_account.c", "ui_online.c", "ui_friends.c", "ui_avatar.c", "ui_discord_link.c", "ui_welcome.c", "stbi.c", "i18n.c", "core_host.c"]
+           "autopilot.c", "net.c", "own.c", "seat.c", "friends.c", "friendnews.c", "invite.c", "invite_ui.c", "chat.c", "ui.c", "ui_account.c", "ui_online.c", "ui_friends.c", "ui_avatar.c", "ui_welcome.c", "stbi.c", "i18n.c", "core_host.c"]
 # Linux: glibc 2.31, the Steam Runtime 3 (sniper) level; the library asks for nothing newer than 2.30
 TARGETS = {"windows": ("x86_64-windows-gnu", f"{MOD_ID}.dll"), "linux": ("x86_64-linux-gnu.2.31", f"lib{MOD_ID}.so")}
 WARN = ["-Wall", "-Wextra", "-Werror", "-std=c11"]
-INCLUDE = ["-I", str(modcore.SRC)]
+INCLUDE = ["-I", str(SRC), "-I", str(modcore.SRC), "-I", str(SDK / "include"), "-I", str(SDK / "parts" / "include")]
+# Infinity's library: Rust's target, and the file in the mod's folder. Not in plugin/: the runtime loads what is there
+LIBRARY = {"windows": ("x86_64-pc-windows-msvc", "infinity.dll"), "linux": ("x86_64-unknown-linux-gnu.2.31", "libinfinity.so")}
 
 VERSION_AS = None   # tools/dev/fake_release.py: the mod built as another version (with BUILD elsewhere)
 
 
 def core_sources(target):
-    """The mod core's modules and their platform layer for a target, and what they link."""
+    """The seat server's client and Infinity's parts with their platform layers for a target, and what they link."""
     plat, libs = modcore.PLAT[target]
-    return [str(modcore.SRC / s) for s in modcore.SOURCES + plat], libs
+    system = parts.SYSTEM[target]
+    theirs = [s for part in ("page", "update", "report") for s in parts.PARTS[part]] + system["sources"] + system["http"]
+    sources = [modcore.SRC / s for s in modcore.SOURCES + plat] + [SDK / "parts" / s for s in theirs]
+    link = libs + system["link"] + (["-lws2_32"] if target == "windows" else [])
+    return [str(s) for s in sources], list(dict.fromkeys(link))
+
+
+def library_licenses(out):
+    """What Infinity's library is made of, with everybody's license texts: into one file beside it."""
+    crates = {}
+    for triple in ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"):
+        said = subprocess.run(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", triple],
+                              check=True, cwd=SDK, stdout=subprocess.PIPE).stdout
+        meta = json.loads(said)
+        packages = {p["id"]: p for p in meta["packages"]}
+        nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+        todo = [i for i, p in packages.items() if p["name"] == "infinity"]
+        while todo:
+            i = todo.pop()
+            if i in crates:
+                continue
+            crates[i] = packages[i]
+            todo += [d["pkg"] for d in nodes[i]["deps"] if any(k["kind"] is None for k in d["dep_kinds"])]
+    lines, texts = [], {}
+    for p in sorted(crates.values(), key=lambda p: (p["name"], p["version"])):
+        folder = pathlib.Path(p["manifest_path"]).parent
+        files = [f for f in sorted(folder.iterdir()) if f.is_file() and re.match(r"(?i)(licen[cs]e|copying|notice|unlicense)", f.name)]
+        if not files and p["source"] is None or "git+" in (p["source"] or ""):   # one of a repository's: its license is at the top
+            up = next((d for d in folder.parents if (d / "LICENSE").exists()), None)
+            files = files or ([up / "LICENSE"] if up else [])
+        named = f"{p['name']} {p['version']}"
+        lines.append(f"{named}: {p['license'] or 'see its text'}" + (f", {p['repository']}" if p["repository"] else ""))
+        for f in files:
+            texts.setdefault(f.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip(), []).append(named)
+    # and what the mod and its updater take of the SDK in C
+    theirs = (SDK / "parts" / "src" / "qrcodegen.c").read_text(encoding="utf-8").replace("\r\n", "\n")
+    notice = next(c for c in re.findall(r"/\*(.*?)\*/", theirs, re.S) if "Copyright" in c)
+    notice = "\n".join(line.strip().removeprefix("*").strip() for line in notice.strip().splitlines())
+    for named, text in (("Infinity SDK, parts", (SDK / "parts" / "LICENSE").read_text(encoding="utf-8").replace("\r\n", "\n").strip()),
+                        ("QR Code generator library", notice)):
+        texts.setdefault(text, []).append(named)
+    said = [f"The mod and its updater have parts of the Infinity SDK (MIT, https://github.com/InfinityMP/infinity-sdk) in them, with the "
+            "QR Code generator library (MIT, https://www.nayuki.io/page/qr-code-generator-library).", "",
+            "Infinity's library (infinity.dll, libinfinity.so) is built from these:", "", *lines]
+    for text, of in texts.items():
+        said += ["", "=" * 100, ", ".join(dict.fromkeys(of)), "=" * 100, "", text]
+    out.write_text("\n".join(said) + "\n", encoding="utf-8", newline="\n")
+    print(f"licenses: {len(crates)} crates, {len(texts)} texts", flush=True)
+
+
+def build_library(zig, target):
+    """Infinity's library from the SDK's source, into rust/target with the server's build. Returns the file."""
+    triple, name = LIBRARY[target]
+    tool = ["cargo", "zigbuild"] if target == "linux" else ["cargo", "build"]
+    env = dict(os.environ, CARGO_ZIGBUILD_ZIG_PATH=str(zig))
+    cmd = [*tool, "--release", "--locked", "-j", str(JOBS), "-p", "infinity", "--target", triple, "--target-dir", str(ROOT / "rust" / "target")]
+    print("+", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True, cwd=SDK, env=env)   # in its own folder: .cargo/config.toml is there
+    return ROOT / "rust" / "target" / triple.removesuffix(".2.31") / "release" / name
 
 
 def zig_path(arg):
@@ -83,17 +153,17 @@ def version():
 
 def build_updater(zig, target):
     """The updater into the mod's folder, as it ships: without a release key (it asks for no signature)."""
-    triple, ext, extra = modcore.UPDATER_TARGETS[target]
+    triple, ext, extra = parts.UPDATER_TARGETS[target]
     name = f"{MOD_ID}-updater{ext}"
     mod = BUILD / "mods" / MOD_ID
     mod.mkdir(parents=True, exist_ok=True)
-    cmd = modcore.updater_command(zig, mod / name, triple, extra, PRODUCT)
+    cmd = parts.updater_command(zig, mod / name, triple, extra, SDK_NAMES)
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
     for junk in mod.glob("*.pdb"):
         junk.unlink()
-    if target == "linux":   # the script online/update.c starts there
-        (mod / f"{MOD_ID}-updater.sh").write_bytes(modcore.UPDATER_SH.read_bytes().replace(b"\r\n", b"\n"))
+    if target == "linux":   # the script that starts it there
+        (mod / f"{MOD_ID}-updater.sh").write_bytes((SDK / "parts" / "updater" / "updater.sh").read_bytes().replace(b"\r\n", b"\n"))
     print("built", mod / name, (mod / name).stat().st_size, "bytes")
 
 
@@ -129,7 +199,7 @@ KEY_RULE = re.compile(r"[A-Za-z0-9._\-:/]{1,63}")
 TEXT_MAX, FILE_MAX, ENTRIES_MAX = 4095, 1 << 20, 8192
 C_STRING = r'"(?:[^"\\\n]|\\.)*"'
 MOD_TEXT = re.compile(r'\bK(?:_EN)?\(\s*(%s)\s*,\s*((?:%s\s*)+)\)' % (C_STRING, C_STRING))
-CORE_TEXT = re.compile(r'\bTR\(\s*(%s)\s*,\s*((?:(?:%s|NPLN_[A-Z_]+|REPO)\s*)+)\)' % (C_STRING, C_STRING))
+CORE_TEXT = re.compile(r'\btr\(\s*(%s)\s*,\s*((?:(?:%s|INFINITY_PRODUCT_[A-Z_]+|REPO)\s*)+)\)' % (C_STRING, C_STRING))
 HOLE = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 CONVERSION = re.compile(r"%(?:%|[-+ #0-9.hlzjt]*[A-Za-z])")
 # Arabic Presentation Forms-A and -B (letters in a joined form, the lam-alef ligatures), and the private use areas
@@ -137,13 +207,13 @@ PRESENTATION = re.compile("[ﭐ-﷿ﹰ-﻿]")
 PRIVATE_USE = re.compile("[-\U000F0000-\U000FFFFD\U00100000-\U0010FFFD]")
 # the catalogs that are in a script of their own: its name, a letter of it
 SCRIPTS = {"ar": ("Arabic", re.compile("[ء-يٮ-ۓ]")), "hi": ("Devanagari", re.compile("[ऄ-हक़-ॡ]"))}
-CORE_NAMES = {"NPLN_PRODUCT_NAME": MOD_NAME, "NPLN_PRODUCT_ID": MOD_ID, "NPLN_RUNTIME_NAME": RUNTIME_NAME, "REPO": MOD_REPO}
+CORE_NAMES = {"INFINITY_PRODUCT_NAME": MOD_NAME, "INFINITY_PRODUCT_ID": MOD_ID, "REPO": MOD_REPO}
 
 
 def c_text(literals, where):
-    """The text of adjacent C string literals (and the mod core's name macros)."""
+    """The text of adjacent C string literals (and the name macros of Infinity's parts)."""
     out = []
-    for part in re.findall(r"%s|NPLN_[A-Z_]+|REPO" % C_STRING, literals):
+    for part in re.findall(r"%s|INFINITY_PRODUCT_[A-Z_]+|REPO" % C_STRING, literals):
         if not part.startswith('"'):
             if part not in CORE_NAMES:
                 sys.exit(f"{where}: {part} in a text: build_plugin.py does not know its value")
@@ -160,10 +230,11 @@ def c_text(literals, where):
 
 
 def source_texts():
-    """({key: English}, the keys that are the mod core's): every text of the sources, as the catalogs name it."""
+    """({key: English}, the keys of the updater's texts, sdk.*): every text of the sources, as the catalogs name it. The
+    account page's (infinity.*) come translated with the SDK: stage() adds them."""
     texts, core = {}, set()
     files = [(f, MOD_TEXT, "") for f in sorted(SRC.glob("*.[ch]"))]
-    files += [(f, CORE_TEXT, "npln.") for f in sorted(modcore.SRC.rglob("*.c"))]
+    files.append((SDK / "parts" / "src" / "update.c", CORE_TEXT, "sdk."))
     for path, pattern, prefix in files:
         # without the lines that are comments (their examples), line for line
         source = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text(encoding="utf-8"))
@@ -207,6 +278,8 @@ def read_catalog(path):
 def check_catalogs():
     """Every catalog against the sources and the runtime's rules; exits with every fault named. Returns the languages
     there are, in the runtime's order."""
+    if parts.check_texts():
+        sys.exit(1)
     texts, core = source_texts()
     faults = []
     names = sorted(p.name for p in I18N.glob("*")) if I18N.is_dir() else []
@@ -228,7 +301,7 @@ def check_catalogs():
         if key not in core and text != texts[key]:
             faults.append(f"en.json: {key} is not the sources' text: {json.dumps(texts[key], ensure_ascii=False)}")
         if key in core and CONVERSION.findall(text) != CONVERSION.findall(texts[key]):
-            faults.append(f"en.json: {key} does not have the conversions of the mod core's text: {texts[key]!r}")
+            faults.append(f"en.json: {key} does not have the conversions of the updater's text: {texts[key]!r}")
     languages = [lang for lang in LANGUAGES if f"{lang}.json" in names]
     for lang in languages:
         catalog = en if lang == "en" else read_catalog(I18N / f"{lang}.json")
@@ -297,7 +370,9 @@ def stage():
     catalogs = check_catalogs()   # the texts in the runtime's menu languages: mods/starfoxmp/i18n/<lang>.json
     (mod / "i18n").mkdir(exist_ok=True)
     for lang in catalogs:
-        shutil.copy2(I18N / f"{lang}.json", mod / "i18n" / f"{lang}.json")
+        texts = json.loads((SDK / "parts" / "texts" / f"{lang}.json").read_text(encoding="utf-8"))   # infinity.*
+        texts.update(read_catalog(I18N / f"{lang}.json"))
+        (mod / "i18n" / f"{lang}.json").write_text(json.dumps(texts, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     print("catalogs", len(catalogs), "languages:", " ".join(catalogs))
     pictures = sorted(p for p in ASSETS.glob("*") if p.suffix in (".jpg", ".png"))   # the welcome's (ui_welcome.c)
     (mod / "assets").mkdir(exist_ok=True)
@@ -325,17 +400,19 @@ def package(mod):
 
 
 def make(zig, targets, debug=False):
-    """The mod's folder for the targets: the plugin, the updater, mod.json and hooks.txt. Returns it."""
+    """The mod's folder for the targets: the plugin, the updater, Infinity's library, mod.json and hooks.txt. Returns it."""
     mod = BUILD / "mods" / MOD_ID
     if mod.exists():
         shutil.rmtree(mod)   # nothing of an earlier build (another target's library, another version's updater)
     for t in targets:
         build(zig, t, debug)
         build_updater(zig, t)
+        shutil.copy2(build_library(zig, t), mod / LIBRARY[t][1])
+    library_licenses(mod / "infinity-licenses.txt")
     return stage()
 
 
-def test(zig):
+def test(zig, online=True):
     catalogs = check_catalogs()
     print(f"catalogs: OK ({len(catalogs)} languages, {len(source_texts()[0])} keys)", flush=True)
     BUILD.mkdir(exist_ok=True)
@@ -347,23 +424,34 @@ def test(zig):
         cmd += ["-D_GNU_SOURCE="]
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("SFMP_", "INFINITY_"))}
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as side:
         # the account's pages talk to a fake seat server on 127.0.0.1 (the mod core's tests/fake_seat.py)
         portfile = pathlib.Path(side) / "port-seat"
         seat = subprocess.Popen([sys.executable, "-I", str(HERE / "tests" / "seat_with_ca.py"), str(modcore.TESTS / "fake_seat.py"), str(portfile)])
-        # the server list's directory is a fake beholder that lists no server (the mod core would ask the release's otherwise)
-        bfile = pathlib.Path(side) / "port-beholder"
-        beholder = subprocess.Popen([sys.executable, "-I", str(modcore.TESTS / "fake_beholder.py"), str(bfile), "0", "0"])
         try:
             modcore.wait_portfile(portfile, seat, "fake_seat.py")
-            modcore.wait_portfile(bfile, beholder, "fake_beholder.py")
-            env = dict(os.environ, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
-            r = subprocess.run([str(exe), tmp, str(HERE / "hooks.txt"), str(portfile), str(bfile)], env=env)
+            # never the real Infinity, a browser, nor the accounts of whoever runs this
+            env.update(NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", INFINITY_NO_BROWSER="1", NPLN_NO_BROWSER="1",
+                       INFINITY_ACCOUNTS_DIR=str(pathlib.Path(side) / "accounts"), SFMP_DATA_DIR=str(pathlib.Path(side) / "data"),
+                       INFINITY_IDENTITY="http://127.0.0.1:9", INFINITY_BEHOLDER="http://127.0.0.1:9", INFINITY_RECORDS="http://127.0.0.1:9")
+            r = subprocess.run([str(exe), tmp, str(HERE / "hooks.txt"), str(portfile)], env=env)
         finally:
-            for fake in (seat, beholder):
-                fake.kill()
-                fake.wait()
-    return r.returncode
+            seat.kill()
+            seat.wait()
+    if r.returncode or not online:
+        return r.returncode
+
+    # the same program with the real library, on this repository's server and a whole Infinity on this computer
+    library = build_library(zig, modcore.host())
+    builds, end = ROOT / "rust" / "target", ".exe" if sys.platform == "win32" else ""
+    for cwd, crate in ((SDK, "infinity-dev"), (ROOT / "rust", "starfoxmp-server")):
+        cmd = ["cargo", "build", "--release", "--locked", "-j", str(JOBS), "-p", crate, "--target-dir", str(builds)]
+        print("+", " ".join(cmd), flush=True)
+        subprocess.run(cmd, check=True, cwd=cwd)
+    sys.path.insert(0, str(HERE / "tests"))
+    import online as play
+    return play.run(exe, library, builds / "release" / f"server{end}", builds / "release" / f"infinity-dev{end}")
 
 
 def main():
@@ -373,13 +461,13 @@ def main():
     ap.add_argument("--package", action="store_true")
     ap.add_argument("--install", metavar="GAMEDIR")
     ap.add_argument("--debug", action="store_true")
-
+    ap.add_argument("--offline", action="store_true", help="with --test: without tests/online.py (needs no Rust)")
     ap.add_argument("--test", action="store_true", help="the plugin's tests")
     args = ap.parse_args()
     zig = zig_path(args.zig)
     if args.test:
-        code = test(zig)
-        print(f"test_plugin: {'OK' if code == 0 else f'failed ({code})'}", flush=True)
+        code = test(zig, not args.offline)
+        print(f"tests: {'OK' if code == 0 else f'failed ({code})'}", flush=True)
         sys.exit(1 if code else 0)
     mod = make(zig, ["windows", "linux"] if args.target == "all" else [args.target], args.debug)
     if args.package:

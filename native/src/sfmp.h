@@ -35,7 +35,7 @@ typedef struct SfmpConfig {
     int net;                // trace: the mod's network on (netsock.c; online always has it)
     int verbose;            // log every traced call (else the first few of each name, then every 256th)
     char server[256];       // the lobby: host or IP the game's NPLN names are sent to
-    int server_auto;        // server = auto: the server browser picks the nearest listed server (features.c)
+    int server_auto;        // server = auto, as nothing at all: the seat's ticket names the lobby (seat.c)
     int server_set;         // SFMP_SERVER named a lobby: the dev loop's, which may sign in without a seat (dev tokens)
     uint16_t port;          // its NPLN TLS port (the lobby's default: 8905)
     char name[33];          // the player's name, nn::account::Nickname (char[33])
@@ -120,15 +120,13 @@ void features_start(void);
 void features_exit(void);
 void features_debug_set(int on);          // the setting debug, and the trace's volume at once
 const char *features_discord(void);       // the Discord invitation's address ("" when there is none)
-void features_updates_begin(void);        // the update module started, whatever the setting update says (the page)
-void features_bug_report(void *out);      // BugReportOut *: the zip is written now (slow: a worker's job)
+void features_updates_begin(void);        // the updater opened, whatever the setting update says (the page)
+struct InfinityReport;
+void features_bug_report(struct InfinityReport *out);   // the zip is written now (slow: a worker's job)
 // i18n.c: the mod's texts in the player's language (the catalogs mods/starfoxmp/i18n/<lang>.json, read by the
 // runtime's "ui" extension), the English wording as the fallback. A text is written K("sfmp.key", "English").
 #define K(key, en) key, en
 typedef struct SfmpText { const char *key, *en; } SfmpText;
-// ui_discord_link.c: DISCORD_REQUIRED. The short text for error lines; the popup (at most every 5 min), any thread.
-extern const SfmpText kDiscordLinkShort;
-void ui_discord_link_required(void);
 struct SarUiBuilder;
 void i18n_start(void);
 void i18n_closed(void);
@@ -138,6 +136,9 @@ const char *sfmp_tr(const struct SarUiBuilder *b, const char *key, const char *e
 size_t sfmp_trf(const struct SarUiBuilder *b, char *out, size_t cap, const char *key, const char *en, ...)
     __attribute__((sentinel));
 size_t sfmp_trfv(const struct SarUiBuilder *b, char *out, size_t cap, const char *key, const char *en, va_list ap);   // key NULL: the English text
+// core_host.c: a text of Infinity's parts (printf conversions, the same as the English text's), and their log lines
+const char *sfmp_sdk_tr(const struct SarUiBuilder *b, const char *key, const char *en);
+void sfmp_common_log(void *ctx, const char *line);
 // A notice for the player in their language (seconds on screen); its English text goes to the log.
 void sfmp_notice(int seconds, const char *key, const char *en, ...) __attribute__((sentinel));
 #define K_EN(key, en) en   // the English text alone, where the key is put together elsewhere
@@ -147,19 +148,21 @@ int ui_start(void);
 void ui_discord_first_visit(void);        // ui_welcome.c: the Discord welcome, once, on the first visit to Account set up
 // autopilot.c: development input from <mod_dir>/autopilot-<N>.txt (setting autopilot = 1)
 void autopilot_install(void);
-int seat_start(void);              // seat.c: the gamertag's account and seat (0: none configured)
+int seat_start(void);              // seat.c: the player's seat (0: no server chosen yet)
 int seat_ticket_wait(int ms);      // 1 once the seat's ticket is in g_cfg.ticket; 0 at once without a seat server
 void seat_stop(void);
-// The account in the settings changed: the seat starts again with it while the game has not signed in. 1: this run
-// plays as the settings say; 0: the change is the next start's. Waits for the seat's thread: never the UI thread.
+void seat_exit(void);              // the game ends: the seat is given back at once, and none is asked for again
+// The server or the player changed: the seat starts again with them while the game has not signed in. 1: it did; 0: there
+// was nothing to do; -1: the game is online already, and the change is its next start's. Waits for the seat's thread:
+// never the UI thread.
 int seat_apply(void);
-void seat_consent_given(void);     // the pages stored the player's consent: a seat refused for want of it goes on
-// 1 once seated: the seat server, the accounts address (its Identity Provider's, or the server), gamertag and PIN
-int seat_credentials(char *server, size_t scap, char *accounts, size_t acap, char *name, size_t ncap, char *pin,
-                     size_t pcap);
-int seat_gamertag(char *out, size_t cap);   // 1 and the gamertag when the account has one (a seat server and pin_name)
-enum { SEAT_NONE, SEAT_WAITING, SEAT_SEATED, SEAT_REFUSED };
-int seat_status(char *base, size_t bcap, char *name, size_t ncap);   // SEAT_*, with the seat server and the gamertag
+int seat_gamertag(char *out, size_t cap);   // 1 and the player's gamertag, seated or not
+enum { SEAT_NONE, SEAT_WAITING, SEAT_SEATED, SEAT_REFUSED, SEAT_NO_PLAYER };   // NO_PLAYER: nobody is signed in for it
+enum { SEAT_KIND_UNKNOWN, SEAT_KIND_INFINITY, SEAT_KIND_OWN };   // whose accounts the server takes
+int seat_kind(void);
+int seat_status(char *base, size_t bcap, char *name, size_t ncap, char *why, size_t wcap);   // SEAT_*, with the server, the gamertag, the refusal
+int seat_session(char *base, size_t bcap, char *id, size_t icap, char *key, size_t kcap);   // 1 while seated: the session (invite.c)
+void seat_friends_changed(void);   // the player has a new friend: the server reads them again soon
 // invite.c: game invitations between friends through the seat server
 #define INVITE_DATA_MAX 0x100
 int invite_start(void);
@@ -184,7 +187,6 @@ int invite_incoming(char *from, size_t cap);         // 1 and who sent the oldes
 void invite_answer(int accept);                      // that one: to the game (invite_pending), or dropped
 int invite_pending(void);                            // an accepted invitation waits for the game
 size_t invite_pop(void *out, size_t cap);            // the oldest one (0: none)
-int invite_parse(const char *body, void (*each)(const char *from, const unsigned char *data, size_t len));
 // invite_ui.c: the invitation's two screens (the runtime's "ui" extension and input_filter)
 void invite_ui_start(void);
 void invite_ui_closed(void);                         // the runtime closed the mod's UI (ui.c's on_close)

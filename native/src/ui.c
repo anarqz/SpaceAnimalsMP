@@ -7,31 +7,29 @@
 // and Mods > SpaceAnimalsMP > Options. The sidebar shows what can be reached now:
 //
 //   always
-//     Account        NPLN's shared Infinity Account page, as MKWRecompMP's (ui_account.c): Join with Discord, the
-//                    nearest official server taken by itself, the rules; then the account, its server and seat
-//   once connected (a server, a gamertag on it, its privacy policy accepted)
+//     Account        who plays (Infinity's account page, or the server's own accounts), the server and the seat
+//                    (ui_account.c)
+//   once the player is set up (ui_online_step)
 //     Friends        who is around, and the friends drawer (ui_friends.c): only on a runtime without shortcuts
 //   always
 //     Updates        the version, the channel, a check, the updater
-//     Report a bug   the zip of logs (the mod core's online/bugreport.c) and the issue page it goes with
+//     Report a bug   the zip of logs (features.c) and the issue page it goes with
 //     Community      the Discord invitation
 //     Debug mode     the setting debug: the whole trace in starfoxmp.log, at once
 //
 // The friends drawer opens with the shortcut (Y) FRIENDS, which the game's menu and the start screen show in their
 // hint bar once the player is connected, the friend requests waiting as its badge.
 //
-// The pages only read copies (update_view, seat_status, the online core's snapshot) and queue work on the online
-// core's worker: a build never waits. On a runtime without the extension (an older table, or one that has no "ui")
-// nothing is registered and the mod runs from its settings as before.
-#include "sfmp.h"
+// The pages only read copies and queue work on net.c's worker: a build never waits. On a runtime without the extension
+// (an older table, or one that has no "ui") nothing is registered and the mod runs from its settings as before.
+#include "net.h"
 
 #include "sar_ui.h"
 #include "ui_online.h"
 #include "ui_text.h"
 
-#include "online/bugreport.h"
-#include "online/core.h"
-#include "online/update.h"
+#include "infinity_report.h"
+#include "infinity_update.h"
 #include "plat.h"
 
 #include <stdarg.h>
@@ -146,7 +144,7 @@ static void debug_build(const SarUiBuilder *b, void *user) {
 // ---- Report a bug ---------------------------------------------------------------------------------------------------
 enum { BUG_IDLE, BUG_RUNNING, BUG_DONE };
 static atomic_int g_bug;
-static BugReportOut g_bug_out;   // the worker's while RUNNING, the page's once DONE
+static InfinityReport g_bug_out;   // the worker's while RUNNING, the page's once DONE
 
 static void bug_job(void *arg) {
     (void)arg;
@@ -173,7 +171,7 @@ static void bug_build(const SarUiBuilder *b, void *user) {
                   SAR_UI_BUTTON_PRIMARY)) {
         said.text[0] = 0;
         atomic_store(&g_bug, BUG_RUNNING);
-        if (!online_core_post(bug_job, NULL)) {
+        if (!net_post(bug_job, NULL)) {
             atomic_store(&g_bug, state);
             NOTE(&said, SAR_UI_TONE_ERROR, K("sfmp.bug.no_worker", "The report could not start (the mod's worker does not run)."));
         }
@@ -181,8 +179,8 @@ static void bug_build(const SarUiBuilder *b, void *user) {
     }
     note_show(b, &said);
     if (state != BUG_DONE) return;
-    const BugReportOut *o = &g_bug_out;
-    if (o->ok) {
+    const InfinityReport *o = &g_bug_out;
+    if (o->zip[0]) {
         const char *s = strrchr(o->zip, '/'), *w = strrchr(o->zip, '\\'), *file = s > w ? s : w;
         char files[16];
         file = file ? file + 1 : o->zip;
@@ -197,7 +195,7 @@ static void bug_build(const SarUiBuilder *b, void *user) {
             copy_text(o->zip);
     } else {
         SAY(SAR_UI_TONE_ERROR, K("sfmp.bug.not_saved", "The zip was not saved: {why}."), "why",
-            o->why[0] ? o->why : T(K("sfmp.bug.no_reason", "no reason given")));
+            o->error[0] ? o->error : T(K("sfmp.bug.no_reason", "no reason given")));
     }
     if (b->row_action(b, "bug.issue", T(K("sfmp.bug.issue", "Open the issue page")), "GitHub",
                       T(K("sfmp.bug.issue_desc", "The new-issue form, with the versions filled in: say what happened and attach the zip."))))
@@ -212,10 +210,16 @@ static void updates_build(const SarUiBuilder *b, void *user) {
     const char *const modes[] = {T(K("sfmp.update.mode_off", "Off")), T(K("sfmp.update.mode_tell", "Tell me")),
                                  T(K("sfmp.update.mode_install", "Install when the game closes"))};
     const char *const install[] = {T(K("sfmp.update.install_close", "Install and close the game"))};
+#ifdef _WIN32
+    const int closes = g_api->quit != NULL;
+#else
+    const int closes = 0;   // the files are swapped at once, and the next start loads them
+#endif
     static int asking;
-    static UpdateView v;
+    static InfinityUpdate v;
     if (b->opened) features_updates_begin(), asking = 0;
-    update_view(&v);
+    v.size = sizeof v;
+    if (!infinity_update_state(&v)) memset(&v, 0, sizeof v);
     b->section(b, T(K("sfmp.nav.updates", "Updates")));
     textf(b, SAR_UI_TONE_NORMAL, "SpaceAnimalsMP %s", v.current[0] ? v.current : SFMP_VERSION);
     int mode = is("update", "off") ? 0 : is("update", "install") ? 2 : 1;
@@ -224,66 +228,63 @@ static void updates_build(const SarUiBuilder *b, void *user) {
                       &mode) &&
         mode >= 0 && mode < 3)
         put("update", mode_values[mode]);
-    int channel = v.alpha != 0;
+    int channel = v.trials != 0;
     if (b->row_choice(b, "update.channel", T(K("sfmp.update.channel", "Channel")),
-                      T(K("sfmp.update.channel_desc", "Alpha also takes release candidates.")), channels, 2, &channel))
-        update_set_alpha(channel == 1);
-    if (b->button(b, "update.check", T(K("sfmp.update.check", "Check now")), SAR_UI_BUTTON_NORMAL)) update_check();
+                      T(K("sfmp.update.channel_desc", "Alpha also takes release candidates.")), channels, 2, &channel)) {
+        put("update_channel", channel == 1 ? "alpha" : "stable");
+        infinity_update_trials(channel == 1);
+    }
+    if (b->button(b, "update.check", T(K("sfmp.update.check", "Check now")), SAR_UI_BUTTON_NORMAL)) infinity_update_check();
     if (v.checking) {
         b->busy(b, T(K("sfmp.update.asking", "Asking for the releases...")));
         return;
     }
     switch (v.state) {
-    case UPDATE_DEV:
+    case INFINITY_UPDATE_DEVELOPMENT:
         b->text(b, SAR_UI_TONE_DIM, T(K("sfmp.update.dev", "A development build: no release to compare it with.")));
         break;
-    case UPDATE_CURRENT:
+    case INFINITY_UPDATE_CURRENT:
         b->text(b, SAR_UI_TONE_OK, T(K("sfmp.update.current", "Up to date.")));
         break;
-    case UPDATE_AVAILABLE:
+    case INFINITY_UPDATE_AVAILABLE:
         SAY(SAR_UI_TONE_INFO, K("sfmp.update.available", "SpaceAnimalsMP {version} is available."), "version", v.latest);
         if (v.notes[0]) b->text(b, SAR_UI_TONE_DIM, v.notes);
         if (!v.can_install) {
-            b->text(b, SAR_UI_TONE_DIM,
-                    v.has_package ? T(K("sfmp.update.no_updater", "The updater is not in the mod's folder: install the release by hand."))
-                                  : T(K("sfmp.update.no_package", "That release has no package the updater takes: install it by hand.")));
+            b->text(b, SAR_UI_TONE_DIM, T(K("sfmp.update.no_package", "That release has no package the updater takes: install it by hand.")));
         } else if (b->button(b, "update.install", T(K("sfmp.update.install", "Install")), SAR_UI_BUTTON_PRIMARY)) {
-            if (SAR_UI_HAS(b, SarUiBuilder, ask) && b->ask) asking = 1;
-            else update_install();
+            if (closes && SAR_UI_HAS(b, SarUiBuilder, ask) && b->ask) asking = 1;
+            else infinity_update_install();
         }
         break;
-    case UPDATE_FAILED:
+    case INFINITY_UPDATE_FAILED:
         SAY(SAR_UI_TONE_WARN, K("sfmp.update.failed", "The releases could not be read: {why}."), "why",
             v.error[0] ? v.error : T(K("sfmp.update.no_answer", "no answer")));
         break;
-    case UPDATE_STARTED:
+    case INFINITY_UPDATE_STARTED:
         SAY(SAR_UI_TONE_INFO, K("sfmp.update.started", "The updater runs: {version} is installed when the game has closed."), "version",
             v.latest);
         break;
-    case UPDATE_INSTALLED:
+    case INFINITY_UPDATE_INSTALLED:
         SAY(SAR_UI_TONE_OK, K("sfmp.update.installed", "{version} is installed: the next start runs it."), "version", v.latest);
         break;
     default:
         b->text(b, SAR_UI_TONE_DIM, T(K("sfmp.update.not_checked", "Not checked yet.")));
     }
-    if (v.error[0] && v.state != UPDATE_FAILED) b->text(b, SAR_UI_TONE_WARN, v.error);
-    if (v.checked_at) {
-        long long ago = ((long long)time(NULL) - (long long)v.checked_at) / 60;
+    if (v.error[0] && v.state != INFINITY_UPDATE_FAILED) b->text(b, SAR_UI_TONE_WARN, v.error);
+    if (v.checked) {
+        long long ago = ((long long)time(NULL) - (long long)v.checked) / 60;
         char minutes[24];
         if (ago < 1) b->text(b, SAR_UI_TONE_DIM, T(K("sfmp.update.checked_now", "Checked just now.")));
         else SAY(SAR_UI_TONE_DIM, K("sfmp.update.checked_ago", "Checked {n} min ago."), "n", sfmp_num(minutes, sizeof minutes, ago));
     }
-    if (v.online_blocked)
-        SAY(SAR_UI_TONE_WARN, K("sfmp.update.min", "{server} lets only SpaceAnimalsMP {version} or newer online."), "server", v.min_server,
-            "version", v.min_version);
-    if (asking && v.state == UPDATE_AVAILABLE) {
+    if (asking && v.state == INFINITY_UPDATE_AVAILABLE) {
         char text[512];
         sfmp_trf(b, text, sizeof text,
                  K("sfmp.update.confirm_text", "The game closes now, SpaceAnimalsMP {version} is installed, and the game starts again."),
                  "version", v.latest, NULL);
         int r = b->ask(b, "update.confirm", T(K("sfmp.update.confirm", "Install the update?")), text, install, 1, SAR_UI_BUTTON_PRIMARY);
         if (r) asking = 0;
-        if (r == 1) update_install();
+        if (r == 1) infinity_update_install();
     }
 }
 
@@ -325,7 +326,7 @@ static const struct Entry {
     {"debug", {K("sfmp.nav.debug", "Debug mode")}, debug_build, SHOW_ALWAYS},
 };
 
-static PlatLock g_nav_lock = PLAT_LOCK_INIT;   // builds, the online core's worker and the friends service come here
+static PlatLock g_nav_lock = PLAT_LOCK_INIT;   // builds, net.c's threads and the friends' come here
 static int g_nav_done = -1, g_nav_requests = -1;   // what the sidebar shows now (-1: nothing registered yet)
 
 static int page_put(const SarUiApi *ui, int done) {
@@ -400,7 +401,7 @@ static void on_close(void *user) {
     invite_ui_closed();
     ui_welcome_closed();
     ui_avatar_closed();
-    ui_discord_link_closed();
+    ui_account_closed();
     i18n_closed();
 }
 
@@ -425,9 +426,8 @@ int ui_start(void) {
         sfmp_log("ui: the runtime refused SpaceAnimalsMP's page");
         return 0;
     }
-    // ui_account_register first: inf_start takes DISCORD_REQUIRED, which features_start then gives to the popup
-    // ui_discord_link.c (the one function the core keeps), as MKWRecompMP's page_community.c does
-    int pages = ui_account_register(ui) + ui_friends_register(ui) + ui_welcome_register(ui) + ui_discord_link_register(ui);
+    ui_account_start();
+    int pages = ui_friends_register(ui) + ui_welcome_register(ui);
     plat_lock(&g_nav_lock);
     int n = nav_put(ui, done, 0);
     g_nav_done = done, g_nav_requests = 0;

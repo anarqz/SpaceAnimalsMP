@@ -158,7 +158,7 @@ static void ov_ok(SarCpu *c) { ret_x(c, 0); }
 // ONLINE BATTLE was chosen: the first thing the game's sign-in asks, on a task's thread of its own, is whether the
 // player has an online account (EnsureNetworkServiceAccountAvailable). Only a player who is set up and has a seat on a
 // server has one. For any other the sign-in is held here while the mod's window is over the game, on ONLINE > Account
-// (Join with Discord, the official server, the rules), or the seat's state; with the player ready and the seat taken
+// (who plays, the server, the seat's state); with the player ready and the seat taken
 // it goes on to the lobby by itself and the window closes. A window
 // the player closed is an account screen that was closed: the game stays in its menu, has neither asked for a token nor
 // looked its lobby up, and the account made later plays in this run (seat_apply).
@@ -169,7 +169,7 @@ static atomic_int g_sign_in_held;
 static atomic_uint g_frames;              // the game's frames (party_frame)
 int online_sign_in_held(void) { return atomic_load(&g_sign_in_held); }
 static int may_sign_in(int *state) {
-    *state = seat_status(NULL, 0, NULL, 0);
+    *state = seat_status(NULL, 0, NULL, 0, NULL, 0);
     if (g_cfg.server_set || (*state == SEAT_NONE && g_cfg.ticket[0])) return 1;   // the dev loop's lobby, or its ticket
     if (*state != SEAT_SEATED) return 0;
     int step = ui_api() ? ui_online_step() : UI_STEP_DONE;
@@ -205,10 +205,10 @@ static void ov_account_available(SarCpu *c) {
         ready = may_sign_in(&state);
     }
     if (!ready) {
-        sfmp_log("online: the sign-in is held: %s", state == SEAT_NONE ? "no server and gamertag yet" : state == SEAT_REFUSED ?
+        sfmp_log("online: the sign-in is held: %s", state == SEAT_NONE ? "no server yet" : state == SEAT_NO_PLAYER ? "nobody is signed in" : state == SEAT_REFUSED ?
                  "the server refused the account" : state == SEAT_SEATED ? "the setup is not done" : "no seat on the server yet");
         atomic_store(&g_sign_in_held, 1);
-        shown = ui_open_online();   // ONLINE > Account: Join with Discord, the official server, the rules
+        shown = ui_open_online();   // ONLINE > Account
         uint64_t w = prof_wait_begin();
         ready = shown && hold_sign_in(&state);
         prof_wait_end(w);

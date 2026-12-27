@@ -2,317 +2,370 @@
 // Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
-// The player's SpaceAnimalsMP account on a seat server, as MKWMP's: a gamertag (3-16 of [A-Za-z0-9_-]) proven by the
-// 6-digit PIN the server gave for it, and friends between gamertags. The game signs in to the lobby with the seat's
-// ticket (online.c presents it as the account's id token), so the lobby knows the player by name: its user id comes
-// from the gamertag, and the game's friends list (SubscribeFriendUsers) is the gamertag's friends.
+// The player's seat: taken and kept on the chosen server (seatapi.h), as the player's Infinity account, or with an account
+// of the server's own where it keeps those (net.h); with it come the lobby's address and certificate, and the ticket that
+// online.c presents as the account's id token. So the lobby knows the player by name: its user id comes from the gamertag,
+// and the game's friends list (SubscribeFriendUsers) is the gamertag's friends. The seat is given back at exit.
 //
-// Settings (the mod's settings of the instance; each also from the environment, for the dev loop):
-//   seat       / SFMP_SEAT        the seat server ("http://host:7000"); none: no account, dev tokens as before
-//   pin_name   / SFMP_PIN_NAME    the gamertag
-//   pin        / SFMP_PIN         its PIN, or the device key of a Discord sign-in ("d.<8 hex>.<32 hex>", the Infinity
-//                                 launcher's); empty with a gamertag: the gamertag is registered and its PIN kept here
-//   consent18  / SFMP_CONSENT18   "1": the player accepted the server's privacy policy (friends need it). The server's
-//                                 word counts: only the pages accept a policy for the player (or the environment's "1",
-//                                 for the dev loop), and a new policy is asked about again
-//   friend_add / SFMP_FRIEND_ADD  gamertags to befriend, comma-separated: asks them, or accepts their request;
-//                                 cleared once sent
-// The mod's pages (ui_online.c: Servers and Profile) write the first four through the mod core's account
-// (online/account.h, whose server setting is `seat`); on a runtime without pages they are written by hand. A player
-// signed in to the Infinity launcher has them filled from the shared account store (online/store.h) by the core: the
-// settings then hold only `seat`, `identity` and infinity.store = 1, and the account lands a moment after the start
-// (features.c online_changed asks seat_apply for the seat then).
+// Settings: seat / SFMP_SEAT, the seat server ("https://host"). None: net.c takes the nearest official one. And for a server
+// with accounts of its own, what own.c keeps; SFMP_PIN_NAME, SFMP_PIN and SFMP_CONSENT18 in the dev loop. friend_add /
+// SFMP_FRIEND_ADD: gamertags to befriend, comma-separated (friends.c).
 //
-// One thread of its own: register if asked, join the seat queue, poll until seated (the ticket and the lobby's
-// address), then keep the seat by polling as the server asks; leave at exit. A seat server that does not answer is
-// asked again, 5 s doubling to 120 s.
-//
-// The account may change until the game signs in (seat_ticket_wait) or looks its lobby up: seat_apply then starts the
-// seat again with what the settings hold. After that the run keeps the account it signed in with, and a change is the
-// next start's.
-#include "sfmp.h"
-#include "seatapi.h"
+// The player and the server may change until the game signs in (seat_ticket_wait) or looks its lobby up: seat_apply then
+// starts the seat again. After that the run keeps what it signed in with, and a change is the next start's.
+#include "net.h"
 #include "plat.h"
-#include "online/account.h"
-#include "online/core.h"
+#include "seatapi.h"
+#include "ui_online.h"
 
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// g_pin: what the account signs in with: its PIN, or the device key of a Discord sign-in (SEATAPI_SECRET_MAX)
-static char g_base[256], g_name[SEATAPI_NAME_MAX + 1], g_pin[SEATAPI_SECRET_MAX + 1];
-// The accounts address (seatapi_accounts_base): the server's Identity Provider, tagged, or the server itself. The
-// account, its friends and its consent are there; the seat is at g_base.
-static char g_accounts[300];
-static PlatLock g_id_lock = PLAT_LOCK_INIT;   // the four above, for the threads that are not the seat's
-static atomic_int g_ready;      // 1 once g_cfg.ticket holds the seat's ticket
+static char g_base[256];
+static char g_name[32];                    // who is seated, or was last
+static OwnAccount g_own;                   // on a server with accounts of its own: who asks for the seat
+static atomic_int g_consent;               // and whether they accepted its privacy policy
+static PlatLock g_id_lock = PLAT_LOCK_INIT;
+
+static PlatLock g_life = PLAT_LOCK_INIT;
+static PlatThread *g_thread;
+static atomic_int g_state;                 // SEAT_*
 static atomic_int g_stop;
-static PlatThread *g_thread;    // under g_life
-static PlatLock g_life = PLAT_LOCK_INIT;      // a start, a stop, seat_apply, and the game saying it signs in now
-static atomic_int g_active;     // the seat's thread was started and not stopped
-static atomic_int g_taken;      // the game asked for its token (seat_ticket_wait): the account is this run's
-static atomic_int g_invites;    // invite.c's thread was started
-static char g_session_id[80], g_session_key[160];
-static atomic_int g_ended;      // the server refused the gamertag or its PIN (the thread gave up), or wants the consent
-static atomic_int g_consent;    // the pages stored the consent on the server (seat_consent_given)
+static atomic_int g_exiting;               // the game ends: nobody asks for a seat any more
+static atomic_int g_taken;                 // the game has begun to go online: the server stays
+static atomic_int g_kind;                  // SEAT_KIND_*
+static char g_why[256];                    // why the server, or Infinity, said no
+static atomic_int g_running;               // the seat's thread is at work
+static atomic_int g_renew;                 // the player's friends changed: the server is to read them again
+static char g_session_id[80];
+static char g_session_key[160];
 
+#ifdef SFMP_TESTING
+#define REFUSED_AGAIN_MS 2000   // a test sees more than one answer
+#else
+#define REFUSED_AGAIN_MS 60000
+#endif
 
-static int setting(const char *key, const char *env, char *out, size_t cap) {
-    out[0] = 0;
-    if (g_api->setting_get && g_api->setting_get(key, out, cap) && out[0]) return 1;
-    const char *e = getenv(env);
-    if (e && *e) { snprintf(out, cap, "%s", e); return 1; }
-    return 0;
-}
 static void sleep_unless_stopped(uint32_t ms) {
     for (uint32_t t = 0; t < ms && !atomic_load(&g_stop); t += 100) plat_sleep_ms(100);
 }
 
-// A new gamertag: the server makes its PIN, kept in the settings (the player's proof of the name).
+static void set_state(int state) {
+    if (atomic_exchange(&g_state, state) == state) return;
+    ui_nav_sync();
+    ui_invalidate();
+}
+
+static void set_name(const char *name) {
+    plat_lock(&g_id_lock);
+    snprintf(g_name, sizeof g_name, "%s", name);
+    plat_unlock(&g_id_lock);
+}
+
+// The server, or Infinity, does not let this player in: said once, and shown until it changes.
+static void refused(const char *why) {
+    plat_lock(&g_id_lock);
+    int again = atomic_load(&g_state) == SEAT_REFUSED && !strcmp(g_why, why);
+    snprintf(g_why, sizeof g_why, "%s", why);
+    plat_unlock(&g_id_lock);
+    if (again) return;
+    sfmp_notice(10, K("sfmp.seat.refused", "SpaceAnimalsMP: the seat server refused {name} ({detail})"), "name", g_name, "detail", why, NULL);
+    set_state(SEAT_REFUSED);
+}
+
+// An account of the server's own with a name and no PIN yet: a developer's, from the environment.
 static int register_name(void) {
     char pin[SEATAPI_PIN_LEN + 1] = "";
-    SeatApiResult r = seatapi_register(g_accounts, g_name, pin);
+    SeatApiResult r = seatapi_register(g_base, g_own.name, pin);
     if (r.status / 100 != 2 || !seatapi_pin_ok(pin)) {
         char detail[280];
         snprintf(detail, sizeof detail, "%d %s: %s", r.status, r.code, r.message);
-        sfmp_notice(10, K("sfmp.seat.register_failed", "SpaceAnimalsMP: the gamertag {name} could not be registered ({detail})"), "name",
-                    g_name, "detail", detail, NULL);
+        refused(detail);
         return 0;
     }
-    plat_lock(&g_id_lock);
-    snprintf(g_pin, sizeof g_pin, "%s", pin);
-    plat_unlock(&g_id_lock);
-    if (g_api->setting_set) g_api->setting_set("pin", pin);
-    char line[400];   // the PIN: on the screen only, never in a log
-    sfmp_trf(NULL, line, sizeof line,
-             K("sfmp.seat.registered", "SpaceAnimalsMP: {name} is your gamertag. Your PIN is {pin}: keep it to sign in elsewhere."), "name",
-             g_name, "pin", pin, NULL);
-    if (g_api->notice) g_api->notice(line, 15);
-    sfmp_log("seat: %s registered (its PIN is in the settings)", g_name);
+    snprintf(g_own.pin, sizeof g_own.pin, "%s", pin);
+    own_keep(g_base, &g_own);
+    sfmp_log("seat: %s registered", g_own.name);
     return 1;
 }
 
-// friend_add: each name asked (or their request accepted); the friends routes need the privacy consent
-static void add_friends(void) {
-    char list[512];
-    if (!setting("friend_add", "SFMP_FRIEND_ADD", list, sizeof list)) return;
-    SeatApiPresence p;
-    memset(&p, 0, sizeof p);
-    SeatApiResult r = seatapi_sign_in(g_accounts, g_name, g_pin, &p);
-    if (r.status / 100 != 2) {
-        sfmp_log("seat: friends: sign-in refused (%d %s); asked again in a minute", r.status, r.code);
-        return;
-    }
-    if (p.privacy_known && !p.privacy_accepted) {
-        const char *dev = getenv("SFMP_CONSENT18");
-        if (!dev || strcmp(dev, "1")) {   // never the one saved here: it may be for an older policy
-            static const SfmpText need = {K("sfmp.friends.need_consent", "Friends need the server's privacy policy accepted.")};
-            sfmp_notice(10, need.key, need.en, NULL);
-            seatapi_presence_end(g_accounts, p.token);
-            account_consent_sync(1);
-            return;
-        }
-        r = seatapi_privacy_put(g_accounts, p.token, 1, p.privacy_version);
-        sfmp_log("seat: privacy policy %s accepted: %d", p.privacy_version, r.status);
-    }
-    int all_sent = 1;
-    for (char *tok = list, *next; tok && *tok; tok = next) {
-        next = tok + strcspn(tok, ", ");
-        if (*next) *next++ = 0;
-        else next = NULL;
-        if (!*tok) continue;
-        if (!seatapi_name_ok(tok)) { sfmp_log("seat: friends: \"%s\" is no gamertag", tok); continue; }
-        r = seatapi_friend_request(g_accounts, p.token, tok);
-        if (r.status / 100 == 2) {
-            static const SfmpText sent = {K("sfmp.seat.friend_sent", "SpaceAnimalsMP: friend request to {name} sent (or theirs accepted)")};
-            sfmp_notice(6, sent.key, sent.en, "name", tok, NULL);
-        } else {
-            static const SfmpText failed = {K("sfmp.seat.friend_failed", "SpaceAnimalsMP: friend request to {name}: {detail}")};
-            const char *detail = r.message[0] ? r.message : r.code;
-            sfmp_notice(6, failed.key, failed.en, "name", tok, "detail", detail, NULL);
-            all_sent = 0;
-        }
-    }
-    if (all_sent && g_api->setting_set) g_api->setting_set("friend_add", "");
-    seatapi_presence_end(g_accounts, p.token);
-}
-
-// "host:port" of the ticket's lobby (or "host"): the online mode's lookups go there
 static void use_lobby(const char *lobby) {
     char host[128];
     snprintf(host, sizeof host, "%s", lobby);
     unsigned port = 0;
     char *colon = strrchr(host, ':');
-    if (colon && !strchr(colon + 1, ']')) { port = (unsigned)atoi(colon + 1); *colon = 0; }
-    if (host[0] && online_set_lobby(host, (uint16_t)port)) sfmp_log("seat: the lobby is %s:%u", host, port);
+    if (colon && !strchr(colon + 1, ']')) {
+        port = (unsigned)atoi(colon + 1);
+        *colon = 0;
+    }
+    if (host[0] && online_set_lobby(host, (uint16_t)port))
+        sfmp_log("seat: lobby endpoint set to %s:%u", host, port);
 }
 
-// The certificate the game must trust at this server's lobby, from the server's status. 0: no answer, asked again.
-static int take_lobby_ca(void) {
+static int session_copy(char *sid, size_t icap, char *skey, size_t kcap) {
+    plat_lock(&g_id_lock);
+    int has = g_session_id[0] != 0;
+    if (sid && icap) snprintf(sid, icap, "%s", g_session_id);
+    if (skey && kcap) snprintf(skey, kcap, "%s", g_session_key);
+    plat_unlock(&g_id_lock);
+    return has;
+}
+
+static int session_take(char *base, size_t bcap, char *sid, size_t icap, char *skey, size_t kcap) {
+    plat_lock(&g_id_lock);
+    int has = g_base[0] && g_session_id[0];
+    if (has) {
+        snprintf(base, bcap, "%s", g_base);
+        snprintf(sid, icap, "%s", g_session_id);
+        snprintf(skey, kcap, "%s", g_session_key);
+        g_session_id[0] = 0;
+        g_session_key[0] = 0;
+    }
+    plat_unlock(&g_id_lock);
+    return has;
+}
+
+// Asks the server who it is: whose accounts it takes, its lobby, and the certificate that the lobby answers with. 0: no
+// answer that will do.
+static int look_at_server(void) {
     SeatApiStatus st;
     memset(&st, 0, sizeof st);
     SeatApiResult r = seatapi_status(g_base, &st);
-    if (r.status == 200 && !online_set_ca(st.lobby_ca)) sfmp_log("seat: %s gives no lobby CA", g_base);
+    int ok = r.status == 200;
+    if (!ok) sfmp_log("seat: GET /seat/v1/status failed (%d %s)", r.status, r.code);
+    if (ok && atomic_load(&g_state) != SEAT_SEATED) {
+        ok = online_set_ca(st.lobby_ca);
+        if (!ok) sfmp_log("seat: %s returned status without lobbyCa", g_base);
+        if (ok && st.lobby[0]) use_lobby(st.lobby);
+    }
+    if (ok) {
+        char seat[256], chosen[256], identity[256], theirs[256] = "";
+        if (st.identity[0]) seatapi_base(st.identity, theirs, sizeof theirs);
+        // It takes other accounts than the settings say, as after it moved to Infinity's
+        if (own_setting("seat", NULL, seat, sizeof seat) && seatapi_base(seat, chosen, sizeof chosen) && !strcmp(chosen, g_base)) {
+            own_setting("identity", NULL, identity, sizeof identity);
+            if (strcmp(identity, theirs)) own_follow(g_base, theirs);
+        }
+        if (atomic_exchange(&g_kind, theirs[0] ? SEAT_KIND_INFINITY : SEAT_KIND_OWN) == SEAT_KIND_UNKNOWN) {
+            friends_wake();
+            ui_nav_sync();
+            ui_invalidate();
+        }
+    }
     free(st.lobby_ca);
-    if (r.status != 200) sfmp_log("seat: the server's status was not read (%d %s): asked again", r.status, r.code);
-    return r.status == 200;
+    return ok;
 }
 
-// 1 once the game can sign in with the seat
-static int seated(const SeatApiView *v) {
-    if (atomic_load(&g_ready)) return 1;
-    if (!take_lobby_ca()) return 0;
+static void seated(const SeatApiView *v) {
+    if (atomic_load(&g_state) == SEAT_SEATED) return;
     snprintf(g_cfg.ticket, sizeof g_cfg.ticket, "%s", v->ticket);
     if (v->ticket_lobby[0]) use_lobby(v->ticket_lobby);
-    atomic_store(&g_ready, 1);
+    set_state(SEAT_SEATED);
+    if (atomic_load(&g_kind) == SEAT_KIND_INFINITY) net_playing_on(g_base);
+    friends_wake();
     sfmp_log("seat: seated as %s (ticket %u bytes)", g_name, (unsigned)strlen(v->ticket));
+}
+
+// Waits until the player could try: 1. 0: stopped. Once the game is online it has its ticket and its id in one name, and
+// somebody else has to wait for its next start.
+static int wait_for_player(void) {
+    uint64_t from = plat_ms();   // Infinity reads who is signed in just after it started
+    while (!atomic_load(&g_stop)) {
+        char name[32];
+        if (net_player(name, sizeof name) && (!atomic_load(&g_taken) || !strcmp(name, g_name))) {
+            set_name(name);
+            return 1;
+        }
+        if (plat_ms() - from > 2000) set_state(SEAT_NO_PLAYER);
+        plat_sleep_ms(100);
+    }
+    return 0;
+}
+
+// Asks for a seat. 0: not asked, and it is not the server's answer that r would hold.
+static int join(SeatApiView *v, SeatApiResult *r) {
+    if (atomic_load(&g_kind) == SEAT_KIND_OWN) {
+        if (!g_own.name[0] || !atomic_load(&g_consent)) {   // seat_apply starts over once there is a name
+            set_state(SEAT_NO_PLAYER);
+            for (int t = 0; t < 60000 && !atomic_load(&g_stop) && !(g_own.name[0] && atomic_load(&g_consent)); t += 100) plat_sleep_ms(100);
+            return 0;
+        }
+        set_name(g_own.name);
+        if (!g_own.pin[0] && !register_name()) {
+            sleep_unless_stopped(60000);
+            return 0;
+        }
+        if (atomic_load(&g_state) == SEAT_NO_PLAYER) set_state(SEAT_WAITING);   // a refusal stays until the answer is another
+        *r = seatapi_join(g_base, g_own.name, g_own.pin, v);
+        return 1;
+    }
+    if (!wait_for_player()) return 0;
+    if (atomic_load(&g_state) == SEAT_NO_PLAYER) set_state(SEAT_WAITING);
+    char pass[INFINITY_MAX_PASS], why[256] = "";
+    int e = net_pass(g_base, pass, sizeof pass, &g_stop, why, sizeof why);
+    if (e != INFINITY_OK) {
+        if (e == INFINITY_E_UPDATE)
+            refused(why[0] ? why : sfmp_tr(NULL, K("sfmp.seat.old", "This version of SpaceAnimalsMP is too old. Update it to play online.")));
+        else if (e == INFINITY_E_REFUSED)
+            refused(why[0] ? why : sfmp_tr(NULL, K("sfmp.seat.infinity_no", "Infinity doesn't let you play on this server.")));
+        else if (!atomic_load(&g_stop)) sfmp_log("seat: no pass (%d %s)", e, why);
+        sleep_unless_stopped(e == INFINITY_E_REFUSED ? 30000 : 5000);
+        return 0;
+    }
+    *r = seatapi_join_token(g_base, pass, v);
+    memset(pass, 0, sizeof pass);
     return 1;
+}
+
+static void renew_identity(const char *sid, const char *skey, uint64_t *at) {
+    char pass[INFINITY_MAX_PASS], why[256] = "";
+    int e = net_pass(g_base, pass, sizeof pass, &g_stop, why, sizeof why);
+    SeatApiResult r = {0};
+    if (e == INFINITY_OK) r = seatapi_session_identity(g_base, sid, skey, pass);
+    memset(pass, 0, sizeof pass);
+    int ok = r.status / 100 == 2;
+    if (!ok && !atomic_load(&g_stop)) sfmp_log("seat: identity renewal failed (%d, %d %s)", e, r.status, r.code);
+    *at = plat_ms() + (ok ? 300000 : 60000);
+}
+
+void seat_friends_changed(void) { atomic_store(&g_renew, 1); }
+
+int seat_session(char *base, size_t bcap, char *id, size_t icap, char *key, size_t kcap) {
+    if (atomic_load(&g_state) != SEAT_SEATED) return 0;
+    plat_lock(&g_id_lock);
+    int has = g_session_id[0] && g_session_key[0];
+    snprintf(base, bcap, "%s", g_base);
+    snprintf(id, icap, "%s", g_session_id);
+    snprintf(key, kcap, "%s", g_session_key);
+    plat_unlock(&g_id_lock);
+    return has;
+}
+
+static void session_drop(void) {
+    plat_lock(&g_id_lock);
+    g_session_id[0] = 0;
+    g_session_key[0] = 0;
+    plat_unlock(&g_id_lock);
 }
 
 static void seat_thread(void *arg) {
     (void)arg;
-    if (!g_pin[0] && !register_name()) { atomic_store(&g_ended, 1); return; }
-    add_friends();
     uint32_t backoff = 5000;
-    uint64_t friends_at = plat_ms() + 60000, identity_at = 0;
+    uint64_t identity_at = 0, renewed = 0;
     while (!atomic_load(&g_stop)) {
-        if (plat_ms() >= friends_at) {   // friend_add not all sent (a gamertag not there yet): asked again each minute
-            add_friends();
-            friends_at = plat_ms() + 60000;
+        char sid[80], skey[160];
+        int has_session = session_copy(sid, sizeof sid, skey, sizeof skey);
+        int joining = !has_session;
+        if (joining && !look_at_server()) {
+            sleep_unless_stopped(backoff);
+            backoff = backoff * 2 > 120000 ? 120000 : backoff * 2;
+            continue;
         }
-        // Seated on a server of an Identity Provider: a fresh token every 5 min, with which the server reads the
-        // player's friends again for the lobby.
-        if (g_session_id[0] && seatapi_is_identity(g_accounts) && plat_ms() >= identity_at) {
-            char tok[SEATAPI_TOKEN_MAX + 1];
-            SeatApiResult t = seatapi_identity_token_for(g_accounts, g_name, g_pin, g_base, tok, sizeof tok);
-            if (t.status == 200) t = seatapi_session_identity(g_base, g_session_id, g_session_key, tok);
-            memset(tok, 0, sizeof tok);
-            if (t.status / 100 != 2) sfmp_log("seat: the identity token was not renewed (%d %s)", t.status, t.code);
-            identity_at = plat_ms() + (t.status / 100 == 2 ? 300000 : 60000);
+        int infinity = atomic_load(&g_kind) == SEAT_KIND_INFINITY;
+        // The server reads the player's friends again with a fresh pass, at most once a minute
+        if (has_session && infinity && atomic_load(&g_renew) && plat_ms() - renewed > 61000) identity_at = 0;
+        if (has_session && infinity && plat_ms() >= identity_at) {
+            atomic_store(&g_renew, 0);
+            renewed = plat_ms();
+            renew_identity(sid, skey, &identity_at);
         }
         SeatApiView v;
+        SeatApiResult r = {0};
         memset(&v, 0, sizeof v);
-        int joining = !g_session_id[0];
-        atomic_store(&g_consent, 0);   // before the server is asked: a consent given meanwhile is not missed
-        SeatApiResult r = joining ? seatapi_join_account(g_base, g_accounts, g_name, g_pin, &v)
-                                  : seatapi_poll(g_base, g_session_id, g_session_key, &v);
-        int unaccepted = r.status == 403 && !strcmp(r.code, "PRIVACY_REQUIRED");
-        if (!unaccepted) atomic_store(&g_ended, 0);
+        if (!joining) r = seatapi_poll(g_base, sid, skey, &v);
+        else if (!join(&v, &r)) continue;
+        memset(skey, 0, sizeof skey);
         if (r.status / 100 != 2) {
-            // At an Identity Provider's server a token the server did not take (401 TOKEN_INVALID: its keys not read
-            // yet, a clock apart) is no wrong PIN: asked again like a server that is not there.
-            int token_refused = joining && r.status == 401 && !strcmp(r.code, "TOKEN_INVALID");
-            if (unaccepted) {   // the pages ask for the consent, then the seat is asked for again
-                static const SfmpText need = {K("sfmp.profile.e_privacy_required", "This server asks you to accept its privacy policy first.")};
-                if (!atomic_exchange(&g_ended, 1)) {   // said once, not at each refusal
-                    sfmp_log("seat: the server wants its privacy policy accepted first");
-                    sfmp_notice(10, need.key, need.en, NULL);
-                }
-                uint64_t again = plat_ms() + 60000;   // the consent may also be given on another device
-                for (int asked = 0; !atomic_load(&g_stop) && !atomic_load(&g_consent) && plat_ms() < again; plat_sleep_ms(100))
-                    if (!asked) asked = account_consent_sync(1);   // not queued while the core has not started
-                if (atomic_load(&g_consent)) atomic_store(&g_ended, 0);   // the seat is near: ONLINE BATTLE waits for it
+            const char *why = r.message[0] ? r.message : r.code;
+            if (!infinity && r.status == 403 && !strcmp(r.code, "PRIVACY_REQUIRED")) {   // its policy is another one now
+                sfmp_log("seat: the server wants its privacy policy accepted");
+                session_drop();
+                atomic_store(&g_consent, 0);
+                own_policy_changed(g_base);
+                set_state(SEAT_NO_PLAYER);
+                sfmp_notice(10, K("sfmp.profile.e_privacy_required", "This server asks you to accept its privacy policy first."), NULL);
                 continue;
             }
-            if (r.status == 403 && !strcmp(r.code, "DISCORD_REQUIRED")) {   // not linked to Discord: the popup says where
-                sfmp_notice(10, kDiscordLinkShort.key, kDiscordLinkShort.en, NULL);   // even when the popup was shown lately
-                online_core_discord_required();
-                atomic_store(&g_ended, 1);
-                return;
+            if (joining && (r.status == 401 || r.status == 403)) {
+                // An account of its own that it does not take stays like that until the player does something about it.
+                // Infinity's: a pass may have come out of date, and a ban or a missing consent end elsewhere.
+                refused(why);
+                sleep_unless_stopped(infinity && r.status == 401 ? 10000 : REFUSED_AGAIN_MS);
+                continue;
             }
-            if (!token_refused && (r.status == 401 || r.status == 403)) {   // a wrong PIN or a ban: asking again changes nothing
-                sfmp_notice(10, K("sfmp.seat.refused", "SpaceAnimalsMP: the seat server refused {name} ({detail})"), "name", g_name, "detail",
-                            r.message[0] ? r.message : r.code, NULL);
-                atomic_store(&g_ended, 1);
-                return;
-            }
-            if (r.status == 404 || r.status == 410) g_session_id[0] = 0;   // the session lapsed: join again
-            sfmp_log("seat: %s failed (%d %s), again in %u s", g_session_id[0] ? "poll" : "join", r.status, r.code,
-                     (unsigned)(backoff / 1000));
+            if (r.status == 401 || r.status == 403) refused(why);
+            if (r.status == 401 || r.status == 403 || r.status == 404 || r.status == 410) session_drop();
+            sfmp_log("seat: %s failed (%d %s), retrying in %u s", joining ? "join" : "poll", r.status, r.code, (unsigned)(backoff / 1000));
             sleep_unless_stopped(r.retry_after > 0 ? (uint32_t)r.retry_after * 1000 : backoff);
             backoff = backoff * 2 > 120000 ? 120000 : backoff * 2;
             continue;
         }
         backoff = 5000;
-        if (joining) identity_at = plat_ms() + 300000;   // the join brought a fresh token
-        if (v.session_id[0]) snprintf(g_session_id, sizeof g_session_id, "%s", v.session_id);
-        if (v.session_key[0]) snprintf(g_session_key, sizeof g_session_key, "%s", v.session_key);
+        if (joining) renewed = plat_ms(), identity_at = renewed + 300000, atomic_store(&g_renew, 0);
+        if (v.session_id[0] || v.session_key[0]) {
+            plat_lock(&g_id_lock);
+            if (v.session_id[0]) snprintf(g_session_id, sizeof g_session_id, "%s", v.session_id);
+            if (v.session_key[0]) snprintf(g_session_key, sizeof g_session_key, "%s", v.session_key);
+            plat_unlock(&g_id_lock);
+        }
         if (!strcmp(v.state, "seated") && v.ticket[0]) {
-            if (!seated(&v)) { sleep_unless_stopped(2000); continue; }
-        } else if (!atomic_load(&g_ready)) sfmp_log("seat: queued (%d of %d seats)", v.position, v.seats_total);
+            seated(&v);
+        } else if (atomic_load(&g_state) != SEAT_SEATED) {
+            set_state(SEAT_WAITING);
+            sfmp_log("seat: queued (%d of %d seats)", v.position, v.seats_total);
+        }
         sleep_unless_stopped(v.next_poll_ms > 0 ? (uint32_t)v.next_poll_ms : 10000);
     }
-    if (g_session_id[0]) seatapi_leave(g_base, g_session_id, g_session_key);
+    char base[256], sid[80], skey[160];
+    if (session_take(base, sizeof base, sid, sizeof sid, skey, sizeof skey)) {
+        seatapi_leave(base, sid, skey);
+        memset(skey, 0, sizeof skey);
+    }
+    net_playing_on(NULL);
+    atomic_store(&g_running, 0);
 }
 
-// The account the settings hold (seat, pin_name, pin, identity). 1 when there is a seat server and a valid gamertag; with
-// quiet 0, what is wrong is said. The PIN may be empty (a gamertag to register), or a device key.
-typedef struct Account {
-    char base[256], accounts[300], name[SEATAPI_NAME_MAX + 1], pin[SEATAPI_SECRET_MAX + 1];
-} Account;
-
-static int account_read(Account *a, int quiet) {
-    char seat[256], identity[256];
-    memset(a, 0, sizeof *a);
-    if (!setting("seat", "SFMP_SEAT", seat, sizeof seat)) return 0;
-    if (!seatapi_base(seat, a->base, sizeof a->base)) { sfmp_log("seat: \"%s\" is no seat server", seat); return 0; }
-    setting("pin_name", "SFMP_PIN_NAME", a->name, sizeof a->name);
-    setting("pin", "SFMP_PIN", a->pin, sizeof a->pin);
-    if (!seatapi_name_ok(a->name)) {
-        if (!quiet)
-            sfmp_notice(10, K("sfmp.seat.choose_tag", "SpaceAnimalsMP: choose a gamertag (ONLINE in the menu, F1: 3-16 letters, digits, _ or -)"),
-                        NULL);
+static int start_locked(void) {
+    char seat[256], base[256];
+    if (!own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) return 0;
+    if (!seatapi_base(seat, base, sizeof base)) {
+        sfmp_log("seat: \"%s\" is not a valid seat server address", seat);
         return 0;
     }
-    if (a->pin[0] && !seatapi_pin_ok(a->pin)) {
-        if (!quiet) sfmp_notice(10, K("sfmp.seat.pin_bad", "SpaceAnimalsMP: the PIN in the mod's settings is not 6 digits"), NULL);
-        return 0;
-    }
-    setting("identity", "SFMP_IDENTITY", identity, sizeof identity);   // the server's Identity Provider, if it names one
-    if (!seatapi_accounts_base(a->base, identity, a->accounts, sizeof a->accounts)) snprintf(a->accounts, sizeof a->accounts, "%s", a->base);
-    return 1;
-}
-
-// 1 when the settings say this player signs in through the shared account store (the Infinity launcher's sign-in) and
-// no gamertag is there yet: the store is read by the online core a moment after the start (online/account.c), and a
-// seat that starts with nothing now is started again by seat_apply when it lands.
-static int store_pending(void) {
-    char on[8], name[SEATAPI_NAME_MAX + 1];
-    return setting("infinity.store", "SFMP_STORE", on, sizeof on) && !strcmp(on, "1") && !setting("pin_name", "SFMP_PIN_NAME", name, sizeof name);
-}
-
-// 1 while the store is in use and the seat is not yet there for it: no gamertag in the settings (the pull has not landed),
-// or one that seat_apply has not started the seat with yet.
-static int store_waiting(void) {
-    char on[8];
-    if (!setting("infinity.store", "SFMP_STORE", on, sizeof on) || strcmp(on, "1")) return 0;
-    Account a;
-    int ready = account_read(&a, 1);
-    memset(&a, 0, sizeof a);
-    return ready || store_pending();
-}
-
-// g_life held and no thread running. quiet: a change from the pages, which say themselves what is missing.
-static int start_locked(int quiet) {
-    Account a;
-    if (!account_read(&a, quiet)) return 0;
+    OwnAccount own;
+    own_read(base, &own);
+    char name[32] = "";
+    net_player(name, sizeof name);
     plat_lock(&g_id_lock);
-    snprintf(g_base, sizeof g_base, "%s", a.base);
-    snprintf(g_accounts, sizeof g_accounts, "%s", a.accounts);
-    snprintf(g_name, sizeof g_name, "%s", a.name);
-    snprintf(g_pin, sizeof g_pin, "%s", a.pin);
+    snprintf(g_base, sizeof g_base, "%s", base);
+    snprintf(g_name, sizeof g_name, "%s", name);
+    g_own = own;
+    g_why[0] = 0;
+    g_session_id[0] = 0;
+    g_session_key[0] = 0;
     plat_unlock(&g_id_lock);
-    memset(&a, 0, sizeof a);
-    g_session_id[0] = g_session_key[0] = 0;
+    atomic_store(&g_consent, own.consent);
+    memset(&own, 0, sizeof own);
+
     atomic_store(&g_stop, 0);
-    atomic_store(&g_ended, 0);
-    atomic_store(&g_ready, 0);
+    if (atomic_load(&g_exiting)) {   // after the line above, as seat_exit sets both the other way round
+        atomic_store(&g_stop, 1);
+        return 0;
+    }
+    atomic_store(&g_kind, SEAT_KIND_UNKNOWN);
+    set_state(SEAT_WAITING);
+    seatapi_set_mod_version(SFMP_VERSION);
+    atomic_store(&g_running, 1);
     g_thread = plat_thread_new(seat_thread, NULL);
-    atomic_store(&g_active, g_thread != NULL);
-    sfmp_log("seat: %s on %s%s", g_name, g_base, g_pin[0] ? "" : " (registering)");
-    return g_thread != NULL;
+    if (!g_thread) {
+        atomic_store(&g_running, 0);
+        sfmp_log("seat: failed to start seat thread");
+        set_state(SEAT_NONE);
+        return 0;
+    }
+    sfmp_log("seat: joining %s", g_base);
+    return 1;
 }
 
 static void stop_locked(void) {
@@ -320,98 +373,16 @@ static void stop_locked(void) {
     atomic_store(&g_stop, 1);
     plat_thread_join(g_thread);
     g_thread = NULL;
-    atomic_store(&g_active, 0);
+    set_state(SEAT_NONE);
 }
-
-// The player accepted the policy and the server has it: a seat refused for want of it is asked for again.
-void seat_consent_given(void) { atomic_store(&g_consent, 1); }
 
 int seat_start(void) {
-    plat_lock(&g_life);
-    stop_locked();
+    atomic_store(&g_exiting, 0);
     atomic_store(&g_taken, 0);
-    int on = start_locked(store_pending());   // (quiet while the launcher's account is still on its way)
-    if (on) atomic_store(&g_invites, 1);   // plugin.c starts invite.c after a seat that started
-    plat_unlock(&g_life);
-    return on;
-}
-
-// The account in the settings changed (the pages; called on the online core's worker, never the UI thread: it waits
-// for the seat's thread). While the game has not signed in and has not looked its lobby up, the seat starts again with
-// the new account, or stops when there is none: 1, this run plays as the settings say. 0: the run keeps what it
-// started with (or online play is off) and the change is the next start's.
-int seat_apply(void) {
-    if (g_cfg.mode != SFMP_ONLINE) return 0;
     plat_lock(&g_life);
-    int open = !atomic_load(&g_taken) && !online_lobby_fixed(), on = 0, same = 0;
-    if (open && atomic_load(&g_active)) {   // the same account as the seat runs with (the store said what it said before): as it is
-        Account a;
-        plat_lock_shared(&g_id_lock);
-        same = account_read(&a, 1) && !strcmp(a.base, g_base) && !strcmp(a.accounts, g_accounts) && !strcmp(a.name, g_name) &&
-                   !strcmp(a.pin, g_pin);
-        plat_unlock_shared(&g_id_lock);
-        memset(&a, 0, sizeof a);
-    }
-    if (open && !same) {
-        int ours = atomic_load(&g_ready);
-        stop_locked();
-        if (ours) g_cfg.ticket[0] = 0;   // the seat that was left gave it
-        atomic_store(&g_ready, 0);
-        on = start_locked(1);
-        sfmp_log("seat: the account changed: %s", on ? "the seat starts again with it" : "no account now");
-    }
+    int r = g_thread ? 1 : start_locked();
     plat_unlock(&g_life);
-    if (on && !atomic_exchange(&g_invites, 1)) invite_start();
-    return open;
-}
-
-// The gamertag the account is known by (1), or none (0: no seat server, or no valid pin_name). Read from the settings
-// until the seat is started, so the answer is the same before and after seat_start.
-int seat_gamertag(char *out, size_t cap) {
-    char seat[256], base[256], name[SEATAPI_NAME_MAX + 1];
-    if (cap) out[0] = 0;
-    if (atomic_load(&g_active)) {
-        plat_lock_shared(&g_id_lock);
-        snprintf(out, cap, "%s", g_name);
-        plat_unlock_shared(&g_id_lock);
-        return 1;
-    }
-    if (!setting("seat", "SFMP_SEAT", seat, sizeof seat) || !seatapi_base(seat, base, sizeof base)) return 0;
-    setting("pin_name", "SFMP_PIN_NAME", name, sizeof name);
-    if (!seatapi_name_ok(name)) return 0;
-    snprintf(out, cap, "%s", name);
-    return 1;
-}
-
-// The game's sign-in asks for the account's token: with a seat server, it waits (up to ms) for the seat's ticket.
-// server: the seat server; accounts: where the account's calls go (the Identity Provider's address, or the server).
-int seat_credentials(char *server, size_t scap, char *accounts, size_t acap, char *name, size_t ncap, char *pin,
-                     size_t pcap) {
-    if (!atomic_load(&g_ready)) return 0;
-    plat_lock_shared(&g_id_lock);
-    int has = g_name[0] && g_pin[0];
-    if (has) {
-        snprintf(server, scap, "%s", g_base);
-        snprintf(accounts, acap, "%s", g_accounts);
-        snprintf(name, ncap, "%s", g_name);
-        snprintf(pin, pcap, "%s", g_pin);
-    }
-    plat_unlock_shared(&g_id_lock);
-    return has;
-}
-
-int seat_ticket_wait(int ms) {
-    // The launcher's account may still be on its way from the shared store (a moment after the start): the game's
-    // sign-in waits for it, a little, before it counts as signed in with nothing. (Before g_taken: that is the end of seat_apply.)
-    for (int t = 0; t < 2000 && t < ms && !atomic_load(&g_active) && store_waiting(); t += 50) plat_sleep_ms(50);
-    plat_lock(&g_life);   // after a seat_apply that runs now, and before any later one
-    atomic_store(&g_taken, 1);
-    plat_unlock(&g_life);
-    if (!atomic_load(&g_active)) return 0;
-    uint64_t w = prof_wait_begin();   // the game's sign-in thread stands still here (prof.c: the hitch report says so)
-    for (int t = 0; t < ms && !atomic_load(&g_ready); t += 50) plat_sleep_ms(50);
-    prof_wait_end(w);
-    return atomic_load(&g_ready);
+    return r;
 }
 
 void seat_stop(void) {
@@ -420,16 +391,86 @@ void seat_stop(void) {
     plat_unlock(&g_life);
 }
 
-// What the pages show (ui_online.c): SEAT_NONE no account started, SEAT_WAITING signing in or queued, SEAT_SEATED the ticket
-// is held, SEAT_REFUSED the server refused the gamertag or its PIN, or wants its policy accepted. base and name: the
-// seat server and the gamertag.
-int seat_status(char *base, size_t bcap, char *name, size_t ncap) {
-    if (bcap) base[0] = 0;
-    if (ncap) name[0] = 0;
-    if (!atomic_load(&g_active)) return SEAT_NONE;
-    plat_lock_shared(&g_id_lock);
-    if (bcap) snprintf(base, bcap, "%s", g_base);
-    if (ncap) snprintf(name, ncap, "%s", g_name);
-    plat_unlock_shared(&g_id_lock);
-    return atomic_load(&g_ended) ? SEAT_REFUSED : atomic_load(&g_ready) ? SEAT_SEATED : SEAT_WAITING;
+void seat_exit(void) {
+    atomic_store(&g_exiting, 1);
+    atomic_store(&g_stop, 1);
+    char base[256], sid[80], skey[160];
+    if (session_take(base, sizeof base, sid, sizeof sid, skey, sizeof skey)) {
+        seatapi_set_timeout_ms(800);
+        seatapi_leave(base, sid, skey);
+        seatapi_set_timeout_ms(0);
+        memset(skey, 0, sizeof skey);
+    }
+    // A request on its way ends with its own timeout: the game does not wait for all of it
+    for (int t = 0; atomic_load(&g_running) && t < 1000; t += 10) plat_sleep_ms(10);
+    if (!atomic_load(&g_running)) seat_stop();
+}
+
+// Whether the seat that is held, or asked for, is still the one the player wants.
+static int still_right(void) {
+    char seat[256], base[256], name[32];
+    if (!g_thread || !own_setting("seat", "SFMP_SEAT", seat, sizeof seat) || !seatapi_base(seat, base, sizeof base) || strcmp(base, g_base))
+        return 0;
+    int kind = atomic_load(&g_kind), state = atomic_load(&g_state);
+    if (kind == SEAT_KIND_OWN) {
+        OwnAccount own;
+        own_read(base, &own);
+        int same = !strcmp(own.name, g_own.name) && !strcmp(own.pin, g_own.pin);
+        if (same) atomic_store(&g_consent, own.consent);   // the thread itself waits for that
+        memset(&own, 0, sizeof own);
+        return same;
+    }
+    // Infinity's: the thread itself waits for a player
+    if (state == SEAT_NO_PLAYER || kind == SEAT_KIND_UNKNOWN) return 1;
+    // One who was refused is asked for again by the thread
+    return net_player(name, sizeof name) && !strcmp(name, g_name);
+}
+
+int seat_apply(void) {
+    if (g_cfg.mode != SFMP_ONLINE || atomic_load(&g_exiting)) return 0;
+    plat_lock(&g_life);
+    int r = 0;
+    if (still_right()) {
+    } else if (atomic_load(&g_taken) || online_lobby_fixed()) {
+        r = g_thread ? -1 : 0;   // (0: the dev loop's lobby, without a seat)
+    } else {
+        stop_locked();
+        g_cfg.ticket[0] = 0;
+        start_locked();
+        r = 1;
+    }
+    plat_unlock(&g_life);
+    return r;
+}
+
+int seat_ticket_wait(int ms) {
+    uint64_t w = prof_wait_begin();   // the game's sign-in thread stands still here (prof.c: the hitch report says so)
+    for (int t = 0; t < ms && atomic_load(&g_state) == SEAT_WAITING; t += 50) plat_sleep_ms(50);
+    prof_wait_end(w);
+    plat_lock(&g_life);
+    int seated_now = atomic_load(&g_state) == SEAT_SEATED;
+    if (seated_now) atomic_store(&g_taken, 1);   // its ticket is the one the game takes: from here on the server stays
+    plat_unlock(&g_life);
+    return seated_now;
+}
+
+// The gamertag that is seated, or who would be: Infinity's player, or the server's own account.
+int seat_gamertag(char *out, size_t cap) {
+    if (!out || !cap) return 0;
+    plat_lock(&g_id_lock);
+    snprintf(out, cap, "%s", g_name[0] ? g_name : g_own.name);
+    plat_unlock(&g_id_lock);
+    if (out[0]) return 1;
+    return atomic_load(&g_kind) != SEAT_KIND_OWN && net_player(out, cap);
+}
+
+int seat_kind(void) { return atomic_load(&g_kind); }
+
+int seat_status(char *base, size_t bcap, char *name, size_t ncap, char *why, size_t wcap) {
+    plat_lock(&g_id_lock);
+    if (base && bcap) snprintf(base, bcap, "%s", g_base);
+    if (name && ncap) snprintf(name, ncap, "%s", g_name);
+    if (why && wcap) snprintf(why, wcap, "%s", g_why);
+    plat_unlock(&g_id_lock);
+    return atomic_load(&g_state);
 }

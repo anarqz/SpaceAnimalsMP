@@ -3,7 +3,7 @@
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 // SpaceAnimalsMP's entry point: sar_plugin_init, called by SpaceAnimalsRecomp before the game code loads.
-#include "sfmp.h"
+#include "net.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -24,7 +24,7 @@ static void on_loaded(void *user) {
 static void on_exit_cb(void *user) {
     (void)user;
     sfmp_log("game exiting");
-    if (g_cfg.mode == SFMP_ONLINE) { invite_stop(); seat_stop(); }   // the seat given back
+    if (g_cfg.mode == SFMP_ONLINE) { seat_exit(); invite_stop(); }   // the seat given back
     if (g_cfg.mode != SFMP_OFF) features_exit();
     sfmp_log_close();
 }
@@ -67,8 +67,12 @@ SAR_PLUGIN_EXPORT int sar_plugin_init(const SarPluginApi *api, uint32_t api_vers
     api->on_game_loaded(on_loaded, NULL);
     if (HAS(on_exit)) api->on_exit(on_exit_cb, NULL);
     ui_start();         // the page in the runtime's menu, where the runtime has the "ui" extension
-    features_start();
-    if (g_cfg.mode == SFMP_ONLINE && seat_start()) { invite_ui_start(); invite_start(); }   // the gamertag's seat: the ticket the game signs in with
+    features_start();   // and Infinity (net.c)
+    if (g_cfg.mode == SFMP_ONLINE) {   // the seat: the ticket the game signs in with (a server chosen later starts it too)
+        seat_start();
+        invite_ui_start();
+        invite_start();
+    }
     autopilot_install();
     return 0;
 }

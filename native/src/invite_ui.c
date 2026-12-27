@@ -339,8 +339,8 @@ static void picker_build(const SarUiBuilder *b, void *user) {
         b->list_end(b);
     }
     if (failed)
-        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.invite.failed", "The server did not take an invitation (too many in an hour, or no "
-                                                               "connection). Press the friend to try again.")));
+        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.invite.failed", "An invitation did not get there: your friend has to be in the game, on the "
+                                                               "same server, with this version of SpaceAnimalsMP or a newer one. Press them to try again.")));
     if (b->button(b, "invite.done", sent ? T(K("sfmp.common.done", "Done")) : T(K("sfmp.common.cancel", "Cancel")), SAR_UI_BUTTON_NORMAL)) {
         const SarUiApi *ui = g_ui;
         if (ui && g_picker) ui->popup(ui->ctx, NULL);

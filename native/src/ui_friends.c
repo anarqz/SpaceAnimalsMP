@@ -5,25 +5,25 @@
 // Friends: a drawer at the right of the menu (a DRAWER page of the runtime's "ui" extension), in the model of MKWMP's
 // friends page (its ui/page_friends.c).
 //
+//   Invitations       of Infinity's: to come to the server where a friend plays
 //   Add a friend      by gamertag: asks them, or accepts the request they sent
 //   Friend requests   those waiting for the player: Accept, Decline
 //   Friends           in the game first, then online, then offline: Invite (to the private match whose INVITE FRIENDS
-//                     the player opened in the game: invite.c holds that invitation), Remove
+//                     the player opened in the game: invite.c holds that invitation), Join (the server they play on), Remove
 //   Requests you sent Cancel
 //
 // How it opens: the home shortcut (Y) FRIENDS in the hint bar of the game's menu and of the start screen; on a runtime
 // without shortcuts, the entry Friends of the ONLINE tab's sidebar, which says who is around and opens the drawer.
 //
-// The list and the presence are the mod core's friends service (online/friends.c: one sign-in, the server's long
-// poll); the friends themselves are read where the invitation picker reads them (invite.c's invite_friends, which the
-// service fills), so both show the same people in the same order with the same marks.
+// The list and who is around are friends.c's; the friends themselves are read where the invitation picker reads them
+// (invite.c's invite_friends, which friends.c fills), so both show the same people in the same order with the same marks.
 #include "ui_online.h"
 
-#include "sfmp.h"
+#include "friendnews.h"
+#include "infinity_load.h"
+#include "net.h"
 #include "ui_text.h"
 
-#include "online/friendnews.h"
-#include "online/friends.h"
 #include "plat.h"
 #include "seatapi.h"
 
@@ -36,115 +36,26 @@ static struct {
     int rule;                            // the typed text is no gamertag
 } G;
 
-// How an action ended, or why the list does not come. {name}, {n} minutes and {detail} are filled in.
-static const SfmpText *note_text(int note) {
-    static const SfmpText none = {"", ""};
-    switch (note) {
-    case FRIENDS_NOW: {
-        static const SfmpText t = {K("sfmp.friends.n_now", "You and {name} are friends now.")};
-        return &t;
+// The table of infinity_load.h is each source file's own.
+static Infinity *hold(void) {
+    static int loaded;
+    Infinity *inf = net_hold();
+    if (inf && !loaded && !(loaded = infinity_load(net_library(), plat_dl_sym))) {
+        net_release();
+        return NULL;
     }
-    case FRIENDS_REQUEST_SENT: {
-        static const SfmpText t = {K("sfmp.friends.n_sent", "Friend request sent to {name}.")};
-        return &t;
-    }
-    case FRIENDS_REQUEST_DECLINED: {
-        static const SfmpText t = {K("sfmp.friends.n_declined", "{name}'s request declined.")};
-        return &t;
-    }
-    case FRIENDS_REQUEST_CANCELLED: {
-        static const SfmpText t = {K("sfmp.friends.n_cancelled", "Your request to {name} is cancelled.")};
-        return &t;
-    }
-    case FRIENDS_REMOVED: {
-        static const SfmpText t = {K("sfmp.friends.n_removed", "{name} is no longer your friend.")};
-        return &t;
-    }
-    case FRIENDS_E_UNREACHABLE: {
-        static const SfmpText t = {K("sfmp.friends.e_unreachable", "The server cannot be reached right now. It is asked again.")};
-        return &t;
-    }
-    case FRIENDS_E_NAME_INVALID: {
-        static const SfmpText t = {K("sfmp.tag.rule", "A gamertag is 3 to 16 letters, digits, _ or -.")};
-        return &t;
-    }
-    case FRIENDS_E_UNKNOWN: {
-        static const SfmpText t = {K("sfmp.friends.e_unknown", "No player named {name} on this server.")};
-        return &t;
-    }
-    case FRIENDS_E_SELF: {
-        static const SfmpText t = {K("sfmp.friends.e_self", "That is your own gamertag.")};
-        return &t;
-    }
-    case FRIENDS_E_EXISTS: {
-        static const SfmpText t = {K("sfmp.friends.e_exists", "You and {name} are friends already.")};
-        return &t;
-    }
-    case FRIENDS_E_PENDING: {
-        static const SfmpText t = {K("sfmp.friends.e_pending", "You already sent {name} a request: they have not answered yet.")};
-        return &t;
-    }
-    case FRIENDS_E_LIMIT: {
-        static const SfmpText t = {K("sfmp.friends.e_limit", "The friends list is full, or too many requests are waiting.")};
-        return &t;
-    }
-    case FRIENDS_E_REQUEST_GONE: {
-        static const SfmpText t = {K("sfmp.friends.e_gone", "That request is no longer there.")};
-        return &t;
-    }
-    case FRIENDS_E_RATE_LIMITED: {
-        static const SfmpText t = {K("sfmp.profile.e_rate_limited", "Too many tries. Wait {n} min, then try again.")};
-        return &t;
-    }
-    case FRIENDS_E_PRIVACY: {
-        static const SfmpText t = {K("sfmp.friends.need_consent", "Friends need the server's privacy policy accepted.")};
-        return &t;
-    }
-    case FRIENDS_E_PIN_WRONG:
-    case FRIENDS_E_NOT_REGISTERED: {
-        static const SfmpText t = {K("sfmp.friends.e_sign_in", "The server did not take your gamertag or its PIN: check the sign-in under Profile.")};
-        return &t;
-    }
-    case FRIENDS_E_BANNED: {
-        static const SfmpText t = {K("sfmp.profile.e_banned", "This server does not let this gamertag or this connection in (banned).")};
-        return &t;
-    }
-    case FRIENDS_E_DISCORD_REQUIRED: return &kDiscordLinkShort;   // ui_discord_link.c: the popup says the rest
-    case FRIENDS_E_REFUSED: {
-        static const SfmpText t = {K("sfmp.profile.e_refused", "The server refused: {detail}")};
-        return &t;
-    }
-    default: return &none;
-    }
-}
-
-// The view's note in words (b: the builder inside a build, NULL anywhere else). 0: it says nothing.
-static int note_words(const SarUiBuilder *b, const FriendsView *v, char *line, size_t cap) {
-    const SfmpText *t = note_text(v->note);
-    char n[16], detail[200];
-    if (!t->key[0]) return 0;
-    size_t k = 0;   // the server's own words, on one line
-    for (const char *c = v->note_detail; *c && k + 1 < sizeof detail; c++) detail[k++] = (unsigned char)*c >= 0x20 ? *c : ' ';
-    detail[k] = 0;
-    sfmp_trf(b, line, cap, t->key, t->en, "name", v->note_name, "n",
-             sfmp_num(n, sizeof n, v->note_seconds > 0 ? (v->note_seconds + 59) / 60 : 1), "detail", detail[0] ? detail : "-", NULL);
-    return 1;
+    return inf;
 }
 
 static void note_show(const SarUiBuilder *b, const FriendsView *v) {
-    char line[400];
-    if (G.rule) {
-        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.tag.rule", "A gamertag is 3 to 16 letters, digits, _ or -.")));
-        return;
-    }
-    if (note_words(b, v, line, sizeof line)) b->text(b, friends_note_failed(v->note) ? SAR_UI_TONE_WARN : SAR_UI_TONE_OK, line);
+    if (G.rule) b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.tag.rule", "A gamertag is 3 to 16 letters, digits, _ or -.")));
+    else if (v->note != FRIENDS_NOTE_NONE && v->note_text[0]) b->text(b, v->note == FRIENDS_NOTE_FAILED ? SAR_UI_TONE_WARN : SAR_UI_TONE_OK, v->note_text);
 }
 
-// A friend's Discord avatar as the Identity Provider names it ("": none, the initials), from the service's list.
-static const char *avatar_of(const FriendsView *v, const char *name) {
+static int index_of(const FriendsView *v, const char *name) {
     for (int i = 0; i < v->list.nfriends; i++)
-        if (!strcmp(v->list.friends[i].name, name)) return v->list.friends[i].avatar_url;
-    return "";
+        if (!strcmp(v->list.friends[i].name, name)) return i;
+    return -1;
 }
 
 // A person of a list: an avatar where the runtime draws one (the picture over the initials when there is one), what is
@@ -163,6 +74,30 @@ static int person(const SarUiBuilder *b, const char *id, const char *name, uint3
 static void act(int action, const char *name) {
     G.rule = 0;
     friends_act(action, name);   // how it ended is the view's note
+}
+
+// Infinity's invitations: come to the server where a friend plays. (The game's own, to a private match, are invite.c's.)
+static void invitations(const SarUiBuilder *b) {
+    static InfinityInvite v[8];   // the UI thread's
+    Infinity *inf = seat_kind() == SEAT_KIND_OWN ? NULL : hold();
+    if (!inf) return;
+    memset(v, 0, sizeof v);
+    v[0].size = sizeof v[0];
+    int n = infinity_invites(inf, v, 8);
+    const char *const answers[] = {T(K("sfmp.friends.join", "Join")), T(K("sfmp.invite.decline", "Decline"))};
+    if (n > 0) {
+        b->section(b, T(K("sfmp.friends.invitations", "Invitations")));
+        b->list_begin(b, "friends.invites", NULL);
+    }
+    for (int i = 0; i < n && i < 8; i++) {
+        char id[80];
+        snprintf(id, sizeof id, "i:%s", v[i].id);
+        int r = person(b, id, v[i].from, 0, v[i].text, SAR_UI_TONE_INFO, 0, answers, 2);
+        if (r == 2) infinity_join(inf, v[i].id);   // INFINITY_EV_PLAY names the server
+        else if (r == 3) infinity_invite_dismiss(inf, v[i].id);
+    }
+    if (n > 0) b->list_end(b);
+    net_release();
 }
 
 static void friends_build(const SarUiBuilder *b, void *user) {
@@ -190,13 +125,13 @@ static void friends_build(const SarUiBuilder *b, void *user) {
         return;
     default: break;
     }
-    if (!v.loaded && !friends_note_failed(v.note)) {
+    note_show(b, &v);
+    invitations(b);
+    if (!v.loaded) {
         b->busy(b, T(K("sfmp.invite.asking", "Asking who is around...")));
         return;
     }
-    note_show(b, &v);
     if (v.busy) b->busy(b, T(K("sfmp.srv.asking", "Asking the server...")));
-    if (!v.loaded) return;
 
     // by gamertag: asks them, or accepts theirs
     b->section(b, T(K("sfmp.friends.add_title", "Add a friend")));
@@ -238,8 +173,8 @@ static void friends_build(const SarUiBuilder *b, void *user) {
     // the friends, where the invitation picker reads them: in the game first, then online, then offline
     int held = invite_held(), status = INVITE_FRIENDS_NONE;
     int n = invite_friends(list, (int)(sizeof list / sizeof list[0]), &status);
-    const char *const with_invite[] = {T(K("sfmp.invite.invite", "Invite")), T(K("sfmp.friends.remove", "Remove"))};
-    const char *const only_remove[] = {T(K("sfmp.friends.remove", "Remove"))};
+    char here[256], there[256];
+    seat_status(here, sizeof here, NULL, 0, NULL, 0);
     b->section(b, T(K("sfmp.friends.title", "Friends")));
     b->list_begin(b, "friends.list", T(K("sfmp.friends.none", "No friends yet: add one by gamertag above.")));
     for (int i = 0; i < n; i++) {
@@ -252,11 +187,21 @@ static void friends_build(const SarUiBuilder *b, void *user) {
                            : f->sent == INVITE_FAILED ? T(K("sfmp.invite.not_sent", "Not sent")) : NULL;
         int can_invite = held && !going && f->sent != INVITE_SENT && f->state != INVITE_FRIEND_ELSEWHERE;
         char said[200];
-        uint32_t picture = ui_avatar_texture(avatar_of(&v, f->name));   // asked for here: this friend is on screen
+        const int at = index_of(&v, f->name);
+        uint32_t picture = ui_avatar_texture(at < 0 ? "" : v.list.friends[at].avatar_url);   // asked for here: this friend is on screen
+        // Join: to the server they play on, when it is another one than the player's (its address, for Infinity's)
+        int can_join = at >= 0 && v.join[at][0] && !(seatapi_base(v.join[at], there, sizeof there) && !strcmp(here, there));
+        const char *does[3];
+        int what[3], n_does = 0;
+        if (can_invite) does[n_does] = T(K("sfmp.invite.invite", "Invite")), what[n_does++] = 1;
+        if (can_join) does[n_does] = T(K("sfmp.friends.join", "Join")), what[n_does++] = 2;
+        does[n_does] = T(K("sfmp.friends.remove", "Remove")), what[n_does++] = 3;
         int r = person(b, id, f->name, picture, mark ? mark : invite_state_text(b, f, said, sizeof said), f->sent == INVITE_FAILED ? SAR_UI_TONE_WARN : kTone[state], going,
-                       can_invite ? with_invite : only_remove, can_invite ? 2 : 1);
-        if (can_invite && r == 2) invite_send_to(f->name);
-        else if (r == (can_invite ? 3 : 2)) snprintf(G.remove, sizeof G.remove, "%s", f->name);
+                       does, n_does);
+        if (r < 2 || r > n_does + 1) continue;
+        if (what[r - 2] == 1) invite_send_to(f->name);
+        else if (what[r - 2] == 2) friends_join(v.join[at]);
+        else snprintf(G.remove, sizeof G.remove, "%s", f->name);
     }
     b->list_end(b);
     if (n)
@@ -289,20 +234,6 @@ static void friends_build(const SarUiBuilder *b, void *user) {
         if (r == 1) act(FRIENDS_REMOVE, G.remove);
         if (r) G.remove[0] = 0;
     }
-}
-
-// The player's own Discord avatar's texture, when the friends list is of this gamertag and it is tied (myAvatarUrl);
-// 0: the initials. The UI thread (a build): asks for it as the drawer asks for a friend's.
-uint32_t ui_friends_my_avatar(const char *name) {
-    static FriendsView v;   // the UI thread's
-    friends_view(&v);
-    if (!name || !name[0] || !v.loaded || !v.list.my_avatar_url[0]) return 0;
-    for (const char *a = name, *b = v.name;; a++, b++) {   // the server's spelling may differ in case
-        char x = *a >= 'A' && *a <= 'Z' ? (char)(*a + 32) : *a, y = *b >= 'A' && *b <= 'Z' ? (char)(*b + 32) : *b;
-        if (x != y) return 0;
-        if (!x) break;
-    }
-    return ui_avatar_texture(v.list.my_avatar_url);
 }
 
 int ui_friends_requests(void) {
@@ -384,9 +315,15 @@ static void tell_request(const char *id, const char *name, const char *title, co
     ui->toast(ui->ctx, &t);
 }
 
-// The friends service's view changed (features.c; its thread or the worker, one at a time): a friend started
-// playing, someone asks, someone accepted (online/friendnews.h decides what is news), and how the action the
-// player asked for ended, which the drawer says too.
+// An invitation of Infinity's: pressed, the toast opens the drawer, which has Join. Any thread.
+void ui_friends_invited(const char *from, const char *where) {
+    char title[120];
+    sfmp_trf(NULL, title, sizeof title, K("sfmp.invite.from", "{name} invites you"), "name", from, NULL);
+    tell("friends.invited", SAR_UI_TONE_INFO, from, title, where, 10);
+}
+
+// The view of friends.c changed (its thread): a friend started playing, someone asks, someone accepted (friendnews.h
+// decides what is news), and how the action the player asked for ended, which the drawer says too.
 void ui_friends_changed(void) {
     static FriendsView v;
     static FriendNews news;
@@ -395,8 +332,8 @@ void ui_friends_changed(void) {
     FriendNewsItem items[6];
     char title[200], id[40], count[16];
     friends_view(&v);
-    if (!first && v.acted != acted && v.note != FRIENDS_NOTE_NONE && note_words(NULL, &v, title, sizeof title))
-        tell("friends.action", friends_note_failed(v.note) ? SAR_UI_TONE_WARN : SAR_UI_TONE_OK, v.note_name, title, NULL, 5);
+    if (!first && v.acted != acted && v.note != FRIENDS_NOTE_NONE)
+        tell("friends.action", v.note == FRIENDS_NOTE_FAILED ? SAR_UI_TONE_WARN : SAR_UI_TONE_OK, v.note_name, v.note_text, NULL, 5);
     acted = v.acted, first = 0;
     if (!v.loaded) return;
     const char *open = sfmp_tr(NULL, K("sfmp.friends.toast_open", "Answer in Friends (Y in the menu)."));

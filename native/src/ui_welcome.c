@@ -22,7 +22,7 @@
 #include "ui_online.h"
 #include "ui_text.h"
 
-#include "online/core.h"
+#include "net.h"
 #include "plat.h"
 
 #define STBI_NO_STDIO
@@ -119,7 +119,7 @@ static void pictures(int which) {
     if (!ui || !ui->texture_create) return;
     int32_t asked = plat_load(&g_asked), want = which & ~asked;
     if (!want || !__atomic_compare_exchange_n(&g_asked, &asked, asked | want, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;
-    if (!online_core_post(job_pictures, (void *)(intptr_t)(want | plat_load(&g_gen) << 2)))
+    if (!net_post(job_pictures, (void *)(intptr_t)(want | plat_load(&g_gen) << 2)))
         __atomic_and_fetch(&g_asked, ~want, __ATOMIC_SEQ_CST);   // the worker does not run yet: asked again later
 }
 
