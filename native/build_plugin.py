@@ -73,6 +73,10 @@ SOURCES = ["plugin.c", "config.c", "log.c", "prof.c", "hostmap.c", "nettrace.c",
 TARGETS = {"windows": ("x86_64-windows-gnu", f"{MOD_ID}.dll"), "linux": ("x86_64-linux-gnu.2.31", f"lib{MOD_ID}.so")}
 WARN = ["-Wall", "-Wextra", "-Werror", "-std=c11"]
 INCLUDE = ["-I", str(SRC), "-I", str(modcore.SRC), "-I", str(SDK / "include"), "-I", str(SDK / "parts" / "include")]
+# No folder of the computer that builds is in what players get (package() looks): a user's folder has their name
+HOME = pathlib.Path.home()
+NO_FOLDERS = [f"-ffile-prefix-map={HOME}=~", f"-ffile-prefix-map={ROOT}={MOD_ID}"]
+A_USERS_FOLDER = re.compile(rb"(?i)[a-z]:[\\/]{1,2}users[\\/]{1,2}[\w.~-]+[\\/]|/(?:home|users)/[\w.-]+/")
 # Infinity's library: Rust's target, and the file in the mod's folder. Not in plugin/: the runtime loads what is there
 LIBRARY = {"windows": ("x86_64-pc-windows-msvc", "infinity.dll"), "linux": ("x86_64-unknown-linux-gnu.2.31", "libinfinity.so")}
 
@@ -137,7 +141,10 @@ def build_library(zig, target):
     triple, name = LIBRARY[target]
     tool = ["cargo", "zigbuild"] if target == "linux" else ["cargo", "build"]
     env = dict(os.environ, CARGO_ZIGBUILD_ZIG_PATH=str(zig))
-    cmd = [*tool, "--release", "--locked", "-j", str(JOBS), "-p", "infinity", "--target", triple, "--target-dir", str(ROOT / "rust" / "target")]
+    # --config adds to the SDK's own flags; RUSTFLAGS would replace them. ROOT last: the last one that fits counts
+    flags = json.dumps([f"--remap-path-prefix={HOME}=~", f"--remap-path-prefix={ROOT}={MOD_ID}"])
+    cmd = [*tool, "--release", "--locked", "-j", str(JOBS), "-p", "infinity", "--target", triple, "--target-dir", str(ROOT / "rust" / "target"),
+           "--config", f"target.{triple.removesuffix('.2.31')}.rustflags={flags}"]
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, cwd=SDK, env=env)   # in its own folder: .cargo/config.toml is there
     return ROOT / "rust" / "target" / triple.removesuffix(".2.31") / "release" / name
@@ -157,7 +164,7 @@ def build_updater(zig, target):
     name = f"{MOD_ID}-updater{ext}"
     mod = BUILD / "mods" / MOD_ID
     mod.mkdir(parents=True, exist_ok=True)
-    cmd = parts.updater_command(zig, mod / name, triple, extra, SDK_NAMES)
+    cmd = parts.updater_command(zig, mod / name, triple, extra, [*SDK_NAMES, *NO_FOLDERS])
     print("+", " ".join(cmd))
     subprocess.run(cmd, check=True)
     for junk in mod.glob("*.pdb"):
@@ -174,7 +181,7 @@ def build(zig, target, debug):
     out = out_dir / name
     core, libs = core_sources(target)
     cmd = [zig, "cc", "-target", triple, "-shared", "-fvisibility=hidden", "-O0" if debug else "-O2", "-g" if debug else "-s",
-           *WARN, *INCLUDE, *PRODUCT, f'-DSFMP_VERSION="{version()}"', "-o", str(out), *[str(SRC / s) for s in SOURCES], *core]
+           *WARN, *NO_FOLDERS, *INCLUDE, *PRODUCT, f'-DSFMP_VERSION="{version()}"', "-o", str(out), *[str(SRC / s) for s in SOURCES], *core]
     if target == "linux":
         # -D_GNU_SOURCE: -std=c11 hides POSIX (pthread rwlocks, clock_gettime, nanosleep...) that the mod core uses
         cmd += ["-fPIC", "-D_GNU_SOURCE=", "-Wl,--no-undefined"]
@@ -385,6 +392,10 @@ def stage():
 def package(mod):
     """starfoxmp-mod-<version>.zip: the mod's folder under starfoxmp/, each file with a Unix mode (the updater on Linux
     keeps it: its program and its script can be run)."""
+    for f in mod.rglob("*"):
+        found = f.is_file() and A_USERS_FOLDER.search(f.read_bytes())
+        if found:
+            sys.exit(f"{f.relative_to(mod)} names a folder of this computer ({found[0].decode(errors='replace')}): no package")
     zpath = BUILD / f"{MOD_ID}-mod-{version()}.zip"
     runs = {f"{MOD_ID}-updater", f"{MOD_ID}-updater.sh"}
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
@@ -451,7 +462,8 @@ def test(zig, online=True):
         subprocess.run(cmd, check=True, cwd=cwd)
     sys.path.insert(0, str(HERE / "tests"))
     import online as play
-    return play.run(exe, library, builds / "release" / f"server{end}", builds / "release" / f"infinity-dev{end}")
+    play.run(exe, library, builds / "release" / f"server{end}", builds / "release" / f"infinity-dev{end}")   # raises when something is wrong
+    return 0
 
 
 def main():
