@@ -17,11 +17,13 @@ What the first form does:
   1. runs the tests (native/build_plugin.py --test, and the mod core's: npln/mod-core/modcore.py --test);
   2. builds the mod for Windows and Linux and packages it (native/build_plugin.py --target all --package);
   3. writes native/build/release/<tag>/: starfoxmp-mod-<version>.zip and SHA256SUMS ("# starfoxmp <version>", then
-     "<sha256>  <name>" per asset: npln/mod-core/src/updater/upd_crypto.c reads it);
+     "<sha256>  <name>" per asset: infinity-sdk/parts/updater/upd_crypto.c reads it);
   4. has the updater it just built check that list (--verify-sums) and install the release from that folder into an
      empty trial install: what players get will take this release, or this script stops.
 
-The two assets are the whole release: the mod offers a release for Install when it has both under exactly these
+There is no release without the mod's App ID (APP_ID in native/build_plugin.py): Infinity would sign nobody in.
+
+The two assets are the whole release for the updater: the mod offers a release for Install when it has both under exactly these
 names, and the updater downloads them from the release's tag and checks the zip's SHA-256 against the list.
 
 The signature (--key, --sign). SpaceAnimalsMP's releases are not signed, but the mods up to 0.2.0 were built with a release
@@ -46,7 +48,7 @@ import zipfile
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-sys.path.insert(0, str(REPO / "npln" / "mod-core" / "tools"))
+sys.path[:0] = [str(REPO / "native"), str(REPO / "infinity-sdk" / "parts")]
 
 BUILD = REPO / "native" / "build"
 GITHUB = "InfinityMP/SpaceAnimalsMP"
@@ -68,8 +70,8 @@ def tag_of(version):
 
 
 def signing():
-    if not (REPO / "npln" / "mod-core" / "tools" / "signing.py").exists():
-        sys.exit("release.py: npln/ is empty: git submodule update --init")
+    if not (REPO / "infinity-sdk" / "parts" / "signing.py").exists():
+        sys.exit("release.py: infinity-sdk/ is empty: git submodule update --init")
     import signing
     return signing
 
@@ -143,6 +145,9 @@ def main():
         print(f"\nTo add it to the release:\n  gh release upload {tag_of(version)} --repo {GITHUB} \"{pathlib.Path(args.sign) / 'SHA256SUMS.sig'}\"")
         return
 
+    import build_plugin
+    if not build_plugin.APP_ID.startswith(f"app_{PRODUCT}_"):
+        sys.exit("release.py: APP_ID in native/build_plugin.py is not the App ID from Infinity's site: no release")
     version = (REPO / "VERSION").read_text().strip()
     tag = tag_of(version)
     seed = load_key(args.key) if args.key else None

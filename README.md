@@ -4,14 +4,15 @@
 the game's online modes to community SpaceAnimalsMP servers. This repository holds both halves, the mod and the server:
 what is this game's own of each, on the shared engine of
 [NobodyPlaysLonelyNow](https://github.com/InfinityMP/NobodyPlaysLonelyNow) (NPLN), which is the git submodule
-[`npln/`](npln). The project was called StarFoxMP until December 2026; its mod id, file names and settings still say
+[`npln/`](npln), with [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) for accounts and friends
+([`infinity-sdk/`](infinity-sdk)). The project was called StarFoxMP until December 2026; its mod id, file names and settings still say
 `starfoxmp`.
 
 > [!WARNING]
 > **Early development.** Two games can meet in an online match on a local development server
-> (`tools/dev/loopback.ps1`). The mod's ONLINE tab in SpaceAnimalsRecomp's menu opens on **Account**, the Infinity
-> Account page MKWRecompMP shows too: Join with Discord, a gamertag, the rules, and the nearest official server taken
-> for you; then friends, debug mode, bug report, updates and the community invitation. Releases are on the
+> (`tools/dev/loopback.ps1`). The mod's ONLINE tab in SpaceAnimalsRecomp's menu opens on **Account**: who plays, and the
+> nearest official server, taken for you. Started from the Infinity Launcher you are signed in already; without it, sign
+> in once with Discord there. Then friends, debug mode, bug report, updates and the community invitation. Releases are on the
 > [Releases](https://github.com/InfinityMP/SpaceAnimalsMP/releases) page.
 
 > [!IMPORTANT]
@@ -34,10 +35,10 @@ SpaceAnimalsMP server, hands the game that server's certificate as the one it tr
 The server ([`rust/`](rust), on NPLN's seat server and [npln-protocol](https://github.com/anarqz/npln-protocol)) is one program: seats over HTTP, the game's lobby (NPLN), and a
 TURN relay for players the peer-to-peer traffic cannot connect directly.
 
-Accounts (gamertag, PIN, friends) are kept by an **[Identity Provider](https://github.com/InfinityMP/identity/blob/main/docs/identity-provider.md)**. The official server uses Infinity's,
-`id.anarqz.dev`, shared with [MKWMP](https://github.com/InfinityMP/mkwmp): one gamertag works in both games. The mod
-sends the PIN only there and gives the game server a short-lived signed token. A community server keeps its own
-accounts unless its host chooses a provider. The mod's server list comes from
+Players sign in with their Infinity account: one gamertag and one friends list for every game on Infinity. The mod does
+that with [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) and gives the game server a short-lived signed
+pass, never a password. A community server can use Infinity's accounts too, or keep gamertags and PINs of its own; such a
+PIN is only ever sent to that server. The mod's server list comes from
 **[Beholder](https://github.com/InfinityMP/beholder)**, the directory at `beholder.infinitymp.dev`. The official server is
 `https://spaceanimalsmp.infinitymp.dev` (since 0.3.5; its old addresses still answer, and the mod moves a setting that names
 one to it).
@@ -57,18 +58,20 @@ Settings live in SpaceAnimalsRecomp's `mod-settings/starfoxmp.ini`. For developm
 
 ```sh
 git clone --recurse-submodules https://github.com/InfinityMP/SpaceAnimalsMP.git
-git submodule update --init          # in a checkout made without --recurse-submodules, and after a pull that moves npln/
+git submodule update --init          # in a checkout made without --recurse-submodules, and after a pull that moves one
 ```
 
-Both builds below read `npln/`: without it they stop.
+Both builds below read `npln/`, and the mod's reads `infinity-sdk/`: without them they stop.
 
 ## Build the mod
 
-Needs [Zig](https://ziglang.org) 0.15 and Python 3.
+Needs [Zig](https://ziglang.org) 0.15, Python 3 and [Rust](https://rustup.rs) 1.89 or newer, which builds Infinity's
+library. For the Linux one also `rustup target add x86_64-unknown-linux-gnu` and `cargo install cargo-zigbuild`.
 
 ```sh
-python native/build_plugin.py --test                       # the plugin's tests, against a fake runtime
-python npln/mod-core/modcore.py --test                     # the mod core's own tests (server list, updater, bug report)
+python native/build_plugin.py --test                       # the plugin's tests; then made-up players meet on this
+                                                           # repository's server, with a whole Infinity on this computer
+python npln/mod-core/modcore.py --test                     # the mod core's own tests (the seat server's client)
 python native/build_plugin.py --target all --package       # -> native/build/starfoxmp-mod-<version>.zip
 python native/build_plugin.py --install "<SpaceAnimalsRecomp folder>"
 ```
@@ -93,9 +96,9 @@ seat API players add in the mod's server browser), TCP 8905 and 8906 (the game),
 the public one is `https://beholder.infinitymp.dev`.
 
 A server keeps its own gamertags, PINs and friends, unless `[identity] url` names an Identity Provider: players then
-use their account there, and the server keeps only its own bans. Infinity's, `https://id.anarqz.dev`, is open to
+use their account there, and the server keeps only its own bans. Infinity's, `https://id.infinitymp.dev`, is open to
 community servers. `[announce] endpoint` is then required: the server's public address, exactly as players reach it.
-`server host --identity https://id.anarqz.dev` sets both up and remembers them (Docker: `STARFOXMP_IDENTITY` in
+`server host --identity https://id.infinitymp.dev` sets both up and remembers them (Docker: `STARFOXMP_IDENTITY` in
 `.env`); behind a domain, add `--endpoint https://<domain>` (`STARFOXMP_ENDPOINT`). `server host` writes `server.toml`
 again on every start: for anything else, use a config of your own, from [`config/server.toml`](config/server.toml),
 with `server seat <config>` and `server lobby <config>`. [The Identity Provider](https://github.com/InfinityMP/identity/blob/main/docs/identity-provider.md) says how it works.
@@ -108,6 +111,7 @@ For development, `tools/dev/loopback.ps1` builds the server and the mod and star
 | Path | What's there |
 | --- | --- |
 | [`npln/`](npln) | the shared engine (a git submodule): the protocol's contracts, the server crates, the mod core |
+| [`infinity-sdk/`](infinity-sdk) | Infinity's SDK (a git submodule): the player's account, friends, invitations and server list, the updater, the bug report |
 | [`native/`](native) | the mod: `src/` (plugin, debug hook, online redirect, the game's hooks, the UI), `tests/`, `build_plugin.py`, `hooks.txt`; it links `npln/mod-core` as SpaceAnimalsMP |
 | [`rust/`](rust) | the server, a Cargo workspace on `npln/rust` and [npln-protocol](https://github.com/anarqz/npln-protocol): `rules` (SpaceAnimalsMP's identity and the game's rules: its tenant, 28-character user ids, the party lobby beside the matchmaking lobby, 8 players, public matches that fill up before another opens) and `server` (the program: `host`, `seat`, `lobby`, `admin`) |
 | [`config/`](config) | an example server config |

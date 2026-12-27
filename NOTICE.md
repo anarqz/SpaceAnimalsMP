@@ -28,7 +28,8 @@ What is in this repository:
   license and terms), [Infinity's accounts service](https://github.com/InfinityMP/identity) (GNU AGPL, version 3 or later)
   and [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) (MIT). `config/`, `deploy/docker/`, `compose.yaml`, `.env.example` and `tools/host/` are
   adapted from MKWMP.
-- **The mod** (`native/src/`): SpaceAnimalsMP's own code, on `npln/mod-core`; it follows the design adapted from MKWMP
+- **The mod** (`native/src/`): SpaceAnimalsMP's own code, on `npln/mod-core` and, since 0.4.0, on
+  [Infinity's SDK](https://github.com/InfinityMP/infinity-sdk) (the git submodule `infinity-sdk/`, MIT); it follows the design adapted from MKWMP
   where its comments say so.
 
 ## Third-party components
@@ -36,6 +37,8 @@ What is in this repository:
 | Component | Where | License |
 | --- | --- | --- |
 | Rust crates (tokio, axum, reqwest, rustls, ed25519-dalek, serde and others) | the server | MIT and/or Apache-2.0 (each crate's own license; `rust/Cargo.lock` lists them) |
+| Infinity's library and the Rust crates it is made of | the mod (`infinity.dll`, `libinfinity.so`) | MIT, and each crate's own license (`infinity-licenses.txt` in the mod's folder has them all) |
+| QR Code generator library by Project Nayuki | the mod (Infinity's account page) | MIT (in the same file) |
 | stb_image 2.34 by Sean Barrett | the mod (`native/src/stb_image.h`) | public domain or MIT, at your choice (the license at the end of the file) |
 
 ## SpaceAnimalsRecomp

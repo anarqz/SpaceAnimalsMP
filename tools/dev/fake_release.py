@@ -13,7 +13,7 @@ For trying the mod's Updates page and its updater from end to end without a GitH
      (git ignores scratch/), packages it as native/build_plugin.py --package does, and writes its SHA256SUMS, into
      scratch/update-dev/releases/<tag>/: the two assets of a release;
   2. serves, until Ctrl+C, what the mod and its updater ask GitHub for:
-        GET /repos/InfinityMP/SpaceAnimalsMP/releases                         the release list (online/update.c)
+        GET /repos/InfinityMP/SpaceAnimalsMP/releases                         the release list (infinity-sdk/parts' update.c)
         GET /repos/InfinityMP/SpaceAnimalsMP/releases/download/<tag>/<name>   an asset (starfoxmp-updater)
 
 Then, in the terminal the game is started from:
@@ -88,7 +88,7 @@ def serve(folder, port=0):
 
 def build_release(version, notes, zig):
     sys.dont_write_bytecode = True
-    sys.path[:0] = [str(REPO / "native"), str(REPO / "npln" / "mod-core" / "tools")]
+    sys.path[:0] = [str(REPO / "native"), str(REPO / "infinity-sdk" / "parts")]
     import build_plugin
     import signing
     build_plugin.BUILD = DEV / "build"
