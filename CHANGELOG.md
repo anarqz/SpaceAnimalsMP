@@ -3,6 +3,14 @@
 What changed for players in each SpaceAnimalsMP release, newest first. The Release workflow takes a release's notes from
 its entry here: a `## <version>` heading, then the entry, with no other `## ` heading inside it.
 
+## 0.4.1 - 2026-12-27
+
+- **The server comes from the server list.** The mod no longer has a game server's address built in. A new player gets the nearest official server in Infinity's server list, and the mod remembers it. When the official server gets a new address, the mod finds it there.
+- **You stay where you are.** The server in your settings stays for as long as it answers. If it stops answering and isn't in the server list any more, you get an official server instead, and a message names both. A server you typed in yourself, or picked in the Infinity Launcher, is never replaced.
+- **Your account stays with the server.** Gamertags and PINs saved by earlier versions are found again, also when the official server has a new address, and also if you go back to 0.4.0.
+- **No server yet?** Account says why (the server list can't be read, or no official server answers), and the mod keeps trying by itself.
+- **Join on friends who still have 0.4.0 or older:** if the official server has a new address and they still use the old one, you may be told that their server isn't in the server list. You're on the same server: look for them in the game.
+
 ## 0.4.0 - 2026-12-26
 
 - **Your Infinity account, the same in every game.** You stay signed in: 0.4.0 finds the account that 0.3.5 and the Infinity Launcher keep on this computer. You only have to sign in once more, on ONLINE > Account, if you update from 0.3.4 or older or were signed out. You keep your gamertag, your friends and your place on the server.
