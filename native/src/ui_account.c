@@ -285,10 +285,17 @@ static void seat_part(const SarUiBuilder *b, const char *server, const char *why
 static void server_part(const SarUiBuilder *b, const char *server, const char *why, int state) {
     static NetServer list[NET_SERVERS];
     static char typed[256];
-    char note[256];
+    char note[256], saved[256];
+    const int stands_in = own_stood_in_for(saved, sizeof saved) && strcmp(saved, server) != 0;
     int failed, n = net_servers(list, NET_SERVERS, &failed), any = 0;
     b->section(b, T(K("sfmp.server.title", "Server")));
     seat_part(b, server, why, state);
+    if (stands_in) {
+        char text[700];
+        sfmp_trf(b, text, sizeof text, K("sfmp.server.stands_in", "{old} doesn't answer right now. You play on {server} for now. The next start of the game asks {old} first."),
+                 "old", saved, "server", server, NULL);
+        b->text(b, SAR_UI_TONE_WARN, text);
+    }
     if (net_note(note, sizeof note)) b->text(b, SAR_UI_TONE_WARN, note);
     if (!server[0] && net_missing())
         b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.server.no_library", "There is no server to play on, because Infinity's library is missing from the mod. Install the "
@@ -313,7 +320,7 @@ static void server_part(const SarUiBuilder *b, const char *server, const char *w
         snprintf(id, sizeof id, "srv.%08x", h);
         if (list[i].ms >= 0) snprintf(ms, sizeof ms, ", %d ms", list[i].ms);
         snprintf(detail, sizeof detail, "%s%s%u/%u%s", list[i].region, list[i].region[0] ? ", " : "", (unsigned)list[i].players, (unsigned)list[i].max_players, ms);
-        int used = !strcmp(list[i].address, server);
+        int used = !strcmp(list[i].address, server) && !stands_in;   // (one that stands in can be chosen for good)
         if (item(b, id, list[i].name, detail, used ? SAR_UI_TONE_OK : SAR_UI_TONE_NORMAL, (SarUiIcon){0},
                  used ? NULL : T(K("sfmp.account.choose", "Choose"))) && !used)
             net_choose(list[i].address, 0);
@@ -344,7 +351,7 @@ void ui_account_build(const SarUiBuilder *b, void *user) {
     char server[256], why[256];
     int state = seat_status(server, sizeof server, NULL, 0, why, sizeof why);
     ui_shown(UI_SEEN_PAGES);
-    if (!server[0] && own_setting("seat", "SFMP_SEAT", why, sizeof why)) {   // (no seat was asked for in this run)
+    if (!server[0] && own_seat(why, sizeof why)) {   // (no seat was asked for in this run)
         seatapi_base(why, server, sizeof server);
         why[0] = 0;
     }

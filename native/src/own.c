@@ -35,6 +35,31 @@ int own_setting_set(const char *key, const char *value) {
     return 0;
 }
 
+// The server in use. An official one can stand in for the player's while that doesn't answer: until the game ends, and the
+// settings know nothing of it, so the player's own server and the account in use there are as they were at the next start.
+static PlatLock g_standing = PLAT_LOCK_INIT;
+static char g_stand_in[256];
+int own_seat(char *out, size_t cap) {
+    if (own_setting(NULL, "SFMP_SEAT", out, cap)) return 1;
+    plat_lock(&g_standing);
+    snprintf(out, cap, "%s", g_stand_in);
+    plat_unlock(&g_standing);
+    return out[0] ? 1 : own_setting("seat", NULL, out, cap);
+}
+void own_stand_in(const char *server) {
+    plat_lock(&g_standing);
+    snprintf(g_stand_in, sizeof g_stand_in, "%s", server ? server : "");
+    plat_unlock(&g_standing);
+}
+int own_stood_in_for(char *base, size_t cap) {
+    char seat[256];
+    plat_lock(&g_standing);
+    const int r = g_stand_in[0] != 0;
+    plat_unlock(&g_standing);
+    if (cap) base[0] = 0;
+    return r && own_setting("seat", NULL, seat, sizeof seat) && seatapi_base(seat, base, cap);
+}
+
 // ---- what is kept
 static PlatLock g_kept = PLAT_LOCK_INIT;   // one at a time: the pages, the worker and the seat's thread all come here
 static int same(const char *a, const char *b) {
@@ -48,6 +73,22 @@ static int same(const char *a, const char *b) {
 // server that got another name keeps its account, here and for a player who goes back to 0.4.0.
 #define OFFICIAL_SLOT 0xb707213be6a388caull
 #define OFFICIALS "seat_official"
+static uint64_t own_key(const char *origin) {   // FNV-1a, as 0.3.x
+    uint64_t h = 1469598103934665603ull;
+    for (const char *p = origin; *p; p++) h = (h ^ (uint64_t)(unsigned char)tolower((unsigned char)*p)) * 1099511628211ull;
+    return h;
+}
+int own_was_official(const char *origin) {   // one of the addresses that the official server had up to now, by its finished key
+    static const uint64_t kWas[] = {
+        OFFICIAL_SLOT, 0x1ae783e20c1ebb62ull, 0x49b7d06d51973af8ull,
+#ifdef SFMP_TESTING
+        0xad42e7934ebb39d4ull,   // http://was.localhost:9
+#endif
+    };
+    for (int i = 0; i < (int)(sizeof kWas / sizeof kWas[0]); i++)
+        if (own_key(origin) == kWas[i]) return 1;
+    return 0;
+}
 static int in_officials(const char *origin) {
     char list[OWN_OFFICIALS_MAX];
     const size_t n = strlen(origin);
@@ -57,14 +98,11 @@ static int in_officials(const char *origin) {
         else p += strcspn(p, ",");
     return 0;
 }
-static uint64_t key_of(const char *origin) {   // FNV-1a, as 0.3.x
-    uint64_t h = 1469598103934665603ull;
-    for (const char *p = origin; *p; p++) h = (h ^ (uint64_t)(unsigned char)tolower((unsigned char)*p)) * 1099511628211ull;
-    return h;
-}
-// Is that slot this server's? It says so itself, or the server is an official one and the slot isn't another official one's.
+// Is that slot this server's? It says so itself, or the server is an official one and the slot isn't another official one's,
+// or this is an older address of it.
 static int has_official_slot(const char *origin) {
     char key[48], whose[300];
+    if (own_was_official(origin)) return 1;
     snprintf(key, sizeof key, "acct.%016llx.server", (unsigned long long)OFFICIAL_SLOT);
     const int there = own_setting(key, NULL, whose, sizeof whose);
     if (there && !strcmp(whose, origin)) return 1;
@@ -75,7 +113,7 @@ static void field_key(uint64_t slot, const char *field, char *out, size_t cap) {
     snprintf(out, cap, "acct.%016llx.%s", (unsigned long long)slot, field);
 }
 static void slot_key(const char *origin, const char *field, char *out, size_t cap) {
-    field_key(has_official_slot(origin) ? OFFICIAL_SLOT : key_of(origin), field, out, cap);
+    field_key(has_official_slot(origin) ? OFFICIAL_SLOT : own_key(origin), field, out, cap);
 }
 static void slot_get(const char *origin, const char *field, char *out, size_t cap) {
     char key[48];
@@ -101,14 +139,14 @@ static int read_slot(uint64_t slot, OwnAccount *a) {
 }
 static int signed_out(const char *origin) {
     char key[48], v[8];
-    field_key(key_of(origin), "out", key, sizeof key);
+    field_key(own_key(origin), "out", key, sizeof key);
     return own_setting(key, NULL, v, sizeof v);
 }
 // "name,name,...", the last one that signed out first. The oldest go when there is no room.
 enum { GONE_MAX = 160 };
 static int is_gone(const char *origin, const char *name) {
     char key[48], list[GONE_MAX];
-    field_key(key_of(origin), "gone", key, sizeof key);
+    field_key(own_key(origin), "gone", key, sizeof key);
     own_setting(key, NULL, list, sizeof list);
     for (char *t = list, *end; t && *t; t = end) {
         if ((end = strchr(t, ',')) != NULL) *end++ = 0;
@@ -119,7 +157,7 @@ static int is_gone(const char *origin, const char *name) {
 static void gone_set(const char *origin, const char *name, int on) {
     char key[48], list[GONE_MAX], next[GONE_MAX] = "";
     if (!on && !is_gone(origin, name)) return;
-    field_key(key_of(origin), "gone", key, sizeof key);
+    field_key(own_key(origin), "gone", key, sizeof key);
     own_setting(key, NULL, list, sizeof list);
     size_t n = on ? (size_t)snprintf(next, sizeof next, "%s", name) : 0;
     for (char *t = list, *end; t && *t; t = end) {
@@ -133,13 +171,13 @@ static int slot_read(const char *origin, OwnAccount *a) {
     memset(a, 0, sizeof *a);
     if (signed_out(origin)) return 0;
     if (has_official_slot(origin) && read_slot(OFFICIAL_SLOT, a)) return 1;
-    return read_slot(key_of(origin), a);   // (an official one's from before it was known as that)
+    return read_slot(own_key(origin), a);   // (an official one's from before it was known as that)
 }
 // acct.list = "key,key,...": the settings can't be listed.
 static int in_list(const char *origin) {
     char list[300], own[20], official[20];
     own_setting("acct.list", NULL, list, sizeof list);
-    snprintf(own, sizeof own, "%016llx", (unsigned long long)key_of(origin));
+    snprintf(own, sizeof own, "%016llx", (unsigned long long)own_key(origin));
     snprintf(official, sizeof official, "%016llx", (unsigned long long)OFFICIAL_SLOT);
     return strstr(list, own) || (has_official_slot(origin) && strstr(list, official));
 }
@@ -162,14 +200,14 @@ static void list_set(uint64_t slot, int on) {
 }
 static void slot_write(const char *origin, int identity, const OwnAccount *a) {
     char server[300], key[48];
-    const uint64_t slot = has_official_slot(origin) ? OFFICIAL_SLOT : key_of(origin);
+    const uint64_t slot = has_official_slot(origin) ? OFFICIAL_SLOT : own_key(origin);
     list_set(slot, 1);
     snprintf(server, sizeof server, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
     field_key(slot, "server", key, sizeof key), own_setting_set(key, server);
     field_key(slot, "name", key, sizeof key), own_setting_set(key, a->name);
     field_key(slot, "pin", key, sizeof key), own_setting_set(key, a->pin);
     field_key(slot, "consent", key, sizeof key), own_setting_set(key, a->consent ? "1" : "0");
-    if (signed_out(origin)) field_key(key_of(origin), "out", key, sizeof key), own_setting_set(key, NULL);
+    if (signed_out(origin)) field_key(own_key(origin), "out", key, sizeof key), own_setting_set(key, NULL);
     gone_set(origin, a->name, 0);
 }
 // Nothing of that gamertag's stays in the slot. Another one's account does.
@@ -240,7 +278,7 @@ static int in_use_for(const char *origin, int identity, const OwnAccount *a) {
     char to[300], mine[300], by[8];
     const int device_key = strlen(a->pin) > SEATAPI_PIN_LEN;   // only Infinity's Identity makes those
     if (device_key && !identity) return 0;
-    if (slot_has(key_of(origin), a) || (!identity && has_official_slot(origin) && slot_has(OFFICIAL_SLOT, a))) return 1;
+    if (slot_has(own_key(origin), a) || (!identity && has_official_slot(origin) && slot_has(OFFICIAL_SLOT, a))) return 1;
     if (in_a_slot(a)) return 0;
     snprintf(mine, sizeof mine, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
     if (own_setting("pin_for", NULL, to, sizeof to)) return same(to, mine);
@@ -333,9 +371,26 @@ int own_read(const char *server, OwnAccount *a) {
     return r;
 }
 
+// Before the server that stands in changes the old slot: what the player's own has there moves to a slot of its own.
+static void make_room(const char *base) {
+    char own[256], key[48], whose[300];
+    OwnAccount a;
+    if (!own_stood_in_for(own, sizeof own) || !strcmp(own, base) || !has_official_slot(base) || own_was_official(own)) return;
+    field_key(OFFICIAL_SLOT, "server", key, sizeof key);
+    if (!own_setting(key, NULL, whose, sizeof whose) || strcmp(whose, own) || !read_slot(OFFICIAL_SLOT, &a)) return;
+    const uint64_t slot = own_key(own);
+    list_set(slot, 1);
+    field_key(slot, "server", key, sizeof key), own_setting_set(key, own);
+    field_key(slot, "name", key, sizeof key), own_setting_set(key, a.name);
+    field_key(slot, "pin", key, sizeof key), own_setting_set(key, a.pin);
+    field_key(slot, "consent", key, sizeof key), own_setting_set(key, a.consent ? "1" : "0");
+    memset(&a, 0, sizeof a);
+}
+
 static void kept_write(const char *server, const OwnAccount *a) {
     char base[256];
     if (!seatapi_base(server, base, sizeof base)) return;
+    make_room(base);
     slot_write(base, 0, a);
     if (in_use_is(base)) in_use_write(a, base, 0);
 }
@@ -383,15 +438,20 @@ void own_forget(const char *server) {
     if (!seatapi_base(server, base, sizeof base)) return;
     plat_lock(&g_kept);
     memset(&a, 0, sizeof a);
+    make_room(base);
     // the account in use is another place's: it is not the one that goes
     const int in_use_here = in_use_is(base);
     in_use_read(&a);
     if (in_use_here && a.name[0] && !in_use_for(base, 0, &a)) in_use_keep();
+    // This server stands in for the player's own, and both are the official one, under two names: it is one account
+    char own[256];
+    const int shared = own_stood_in_for(own, sizeof own) && in_use_is(own) && own_was_official(own) && has_official_slot(base) && slot_has(OFFICIAL_SLOT, &a);
     account_of(base, &a);
-    if (a.name[0]) field_key(key_of(base), "out", key, sizeof key), own_setting_set(key, "1"), gone_set(base, a.name, 1);
+    if (a.name[0]) field_key(own_key(base), "out", key, sizeof key), own_setting_set(key, "1"), gone_set(base, a.name, 1);
     if (has_official_slot(base)) slot_erase(OFFICIAL_SLOT, a.name);
-    slot_erase(key_of(base), a.name);
-    if (in_use_here) in_use_write(&none, base, 0);
+    slot_erase(own_key(base), a.name);
+    if (shared) slot_erase(own_key(own), a.name);
+    if (in_use_here || shared) in_use_write(&none, base, 0);
     memset(&a, 0, sizeof a);
     plat_unlock(&g_kept);
 }

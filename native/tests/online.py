@@ -64,6 +64,11 @@ class Lists(http.server.BaseHTTPRequestHandler):
             self.server.items = [("Down", False, "http://gone.localhost:9"), ("test", False, SEAT)]
         if self.path == "/test/official":   # there is a list from now on, and the server is an official one of it
             self.server.items = [("test", True, SEAT), ("Near", False, self.server.near)]
+        if self.path == "/test/two":
+            self.server.items = [("Down, and official", True, "http://gone.localhost:9"), ("Alive", True, SEAT)]
+        if self.path == "/test/back":   # the server that was restarting is there again, and in the list
+            Restarting.up = True
+            self.server.items = [("Alive", True, SEAT), ("Back", False, self.server.back)]
         self.answer(body)
 
     do_PUT = do_POST
@@ -110,6 +115,35 @@ class Near(http.server.BaseHTTPRequestHandler):
         self.send_header("content-length", "2")
         self.end_headers()
         self.wfile.write(b"{}")
+
+
+class Restarting(http.server.BaseHTTPRequestHandler):
+    """A community server, in front of the one with accounts of its own: it gives no answer until it is up."""
+    protocol_version = "HTTP/1.0"
+    up, to = False, ""
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0)) or None
+        self.close_connection = True
+        if not Restarting.up:
+            return
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
+        q = urllib.request.Request(Restarting.to + self.path, body, headers, method=self.command)
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(q, timeout=40) as r:
+                status, said, kind = r.status, r.read(), r.headers.get("content-type")
+        except urllib.error.HTTPError as e:
+            status, said, kind = e.code, e.read(), e.headers.get("content-type")
+        self.send_response(status)
+        self.send_header("content-type", kind or "application/json")
+        self.send_header("content-length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    do_POST = do_PUT = do_DELETE = do_GET
 
 
 def ask(url, body=None, bearer=None, method=None):
@@ -200,6 +234,12 @@ def run(player_exe, library, server_exe, dev_exe, updater):
         near = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Near)
         threading.Thread(target=near.serve_forever, daemon=True).start()
         broken.near = f"http://near.localhost:{near.server_port}"
+        one = listing(("Alive", True, SEAT), ("Down", False, "http://gone.localhost:9"))
+        alone = listing(("Alive", True, SEAT))
+        Restarting.up = False
+        restarting = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Restarting)
+        threading.Thread(target=restarting.serve_forever, daemon=True).start()
+        alone.back = f"http://public.localhost:{restarting.server_port}"
         releases = fake_release.serve(release(tmp, "99.0.0"))
         try:
             network = start("network", [dev_exe, "servers", GAME], stdin=subprocess.PIPE)
@@ -238,13 +278,14 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 time.sleep(0.1)
             own_at = "http://127.0.0.1:" + port.read_text().strip()
             answers(own_at + "/seat/v1/status", own)
+            Restarting.to = own_at
 
             def play(player, role):
                 folder = tmp / f"player-{role}"
                 folder.mkdir()
                 shutil.copy2(library, folder / library.name)
                 me = [player_exe, "online", folder, role, own_at if role == "wrong" else SEAT]
-                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given", "home"):
+                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given", "home", "back", "called"):
                     return start(role, [dev_exe, "play", player, *me])
                 accounts = tmp / "infinity-dev" / player.lower()
                 if role == "unreadable":
@@ -252,7 +293,8 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                     accounts.mkdir()
                     (accounts / "accounts.dat").write_bytes(b"not an account file")
                 more = {"INFINITY_PLAY": "http://elsewhere.localhost:9"} if role == "stale" else {"INFINITY_LAUNCHER": "1"} if role == "given" else {}
-                beholder = {"guest": unlisted, "later": broken}.get(role, lists)
+                more |= {"back": {"SFMP_TEST_RESTARTING": alone.back}, "called": {"INFINITY_PLAY": "http://was.localhost:9"}}.get(role, {})
+                beholder = {"guest": unlisted, "later": broken, "back": alone, "called": one}.get(role, lists)
                 return start(role, me, env=dict(env, INFINITY_IDENTITY="http://127.0.0.1:7461", INFINITY_RECORDS="http://127.0.0.1:7464",
                              INFINITY_BEHOLDER=f"http://127.0.0.1:{beholder.server_port}",
                              INFINITY_ACCOUNTS_DIR=str(accounts), **more))
@@ -277,6 +319,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
             for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh"), ("Ann", "stale")],
                              [("Ann", "later"), ("Bob", "old"), ("Dan", "moved")],
                              [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable"), ("Ann", "typed"), ("Bob", "given"), ("Cid", "home")],
+                             [("Ann", "back"), ("Bob", "called")],
                              [("Bob", "refused")], [("Ann", "unreachable")]):
                 if ("Ann", "unreachable") in together:
                     network.kill()
@@ -305,7 +348,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 if p.poll() is not None:
                     wrong.append(name)
             said = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in logs.glob("*.log")}
-            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "home", "unreachable", "unreadable", "folder"):
+            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "home", "back", "called", "unreachable", "unreadable", "folder"):
                 print("".join(line + "\n" for line in said[role].splitlines() if line.startswith(role + ": ")), end="")
             ids = [re.search(r"id ([0-9a-f]{16})", said[r]) for r in ("host", "guest")]
             # the first 8 bytes without the top bit, as online.c has had them since 0.1.0
@@ -319,7 +362,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 print(f"---- {f.parent.name}/{f.name}\n{f.read_text(encoding='utf-8', errors='replace')[-6000:]}")
             raise
         finally:
-            for s in (lists, unlisted, broken, near, releases):
+            for s in (lists, unlisted, broken, one, alone, near, restarting, releases):
                 s.shutdown()
                 s.server_close()
             for p in reversed(started):

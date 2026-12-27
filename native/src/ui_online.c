@@ -12,7 +12,7 @@
 // The first step that is not settled.
 int ui_online_step(void) {
     char seat[256], base[256];
-    if (!own_setting("seat", "SFMP_SEAT", seat, sizeof seat) || !seatapi_base(seat, base, sizeof base)) return UI_STEP_SERVER;   // (net.c takes the nearest official one)
+    if (!own_seat(seat, sizeof seat) || !seatapi_base(seat, base, sizeof base)) return UI_STEP_SERVER;   // (net.c takes the nearest official one)
     if (seat_kind() == SEAT_KIND_OWN) {
         OwnAccount a;
         int has = own_read(base, &a) && a.pin[0], accepted = a.consent;

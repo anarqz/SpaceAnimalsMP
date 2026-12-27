@@ -222,7 +222,7 @@ static void choose_instead(void *address);
 // 1 while nobody has chosen where to play: no server in the settings, and none of the developer's.
 static int no_server_yet(void) {
     char seat[256];
-    return !g_cfg.server_set && !g_cfg.ticket[0] && !own_setting("seat", "SFMP_SEAT", seat, sizeof seat);
+    return !g_cfg.server_set && !g_cfg.ticket[0] && !own_seat(seat, sizeof seat);
 }
 
 static int listed(const char *address) {   // g_lock held
@@ -259,6 +259,9 @@ int net_private(const char *address) {
     if (host[strspn(host, "0123456789.")] == 0 && sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) == 4)
         return private_v4(a, b);
     if (!strchr(host, '.')) return 1;
+#ifdef SFMP_TESTING
+    if (!strcmp(host, "public.localhost")) return 0;   // a server out there, for the tests
+#endif
     static const char *const kHome[] = {".local", ".localhost", ".lan", ".home.arpa", ".internal"};
     n = strlen(host);
     for (int i = 0; i < (int)(sizeof kHome / sizeof kHome[0]); i++) {
@@ -269,10 +272,11 @@ int net_private(const char *address) {
 }
 
 // 1 when the server in use doesn't answer, and it is not one that has to stay: the developer's, the one Infinity's Launcher
-// wrote, the one the player typed, or one at home (0.4.0 didn't note who typed it). Whether it is in the list is another question: gone() asks both.
+// wrote, the one the player typed, or one at home (0.4.0 didn't note who typed it). Whether it is in the list is another
+// question: gone() asks both.
 static int silent(char *base, size_t cap) {
     char v[256], typed[256];
-    if (g_cfg.server_set || own_setting(NULL, "SFMP_SEAT", v, sizeof v) || !seat_silent()) return 0;
+    if (g_cfg.server_set || own_setting(NULL, "SFMP_SEAT", v, sizeof v) || own_stood_in_for(v, sizeof v) || !seat_silent()) return 0;
     if (!own_setting("seat", NULL, v, sizeof v) || !seatapi_base(v, base, cap) || !strcmp(base, g_given) || net_private(base)) return 0;
     return !(own_setting("seat_typed", NULL, v, sizeof v) && seatapi_base(v, typed, sizeof typed) && !strcmp(typed, base));
 }
@@ -289,7 +293,8 @@ static int looked_at(void) {
     return at && plat_ms() - at < 15000;
 }
 
-// How far the servers are; and a player who has none yet, or whose server is gone, gets the nearest official one.
+// How far the servers are; and a player who has none yet gets the nearest official one. It also stands in for a server that
+// is gone: maybe that is only starting again, so it stays the player's and is asked first at the next start.
 static void measure(void *arg) {
     (void)arg;
     static NetServer s[NET_SERVERS];
@@ -326,7 +331,30 @@ static void measure(void *arg) {
 // Infinity tells what the friend's game says of itself: any address. The player's server changes for one that is in the
 // server list and for no other; whoever trusts another one types its address.
 static void follow_job(void *address);
+static void here_job(void *address);
 
+// Friends with an older version name an address that the official server had before. It is the list's official one now, if
+// that has just one.
+static const char *now_called(const char *base) {   // g_lock held
+    const char *official = NULL;
+    if (listed(base) || !own_was_official(base)) return base;
+    for (int i = 0; i < g_nservers; i++) {
+        if (!g_servers[i].official) continue;
+        if (official) return base;
+        official = g_servers[i].address;
+    }
+    return official ? official : base;
+}
+int net_same(const char *address, const char *other) {
+    plat_lock(&g_lock);
+    const int r = !strcmp(now_called(address), now_called(other));
+    plat_unlock(&g_lock);
+    return r;
+}
+
+static void say_here(void) {
+    friends_note(sfmp_tr(NULL, K("sfmp.server.here", "You are on that server already. Look for your friend in the game.")));
+}
 static void not_followed(const char *key, const char *en, const char *server) {
     char text[480];
     if (!friends_shown()) {
@@ -339,15 +367,22 @@ static void not_followed(const char *key, const char *en, const char *server) {
 
 // The list came (failed: it can't be read), or no answer did.
 static void follow_go_on(int came, int failed) {
-    char base[256];
+    char base[256], to[256], seat[256], mine[256] = "", at[256];
+    if (own_seat(seat, sizeof seat)) seatapi_base(seat, mine, sizeof mine);
     plat_lock(&g_lock);
-    const int late = plat_ms() >= g_follow_until, there = listed(g_follow);
+    const int late = plat_ms() >= g_follow_until;
     snprintf(base, sizeof base, "%s", came || late ? g_follow : "");
+    snprintf(to, sizeof to, "%s", now_called(base));
+    const int there = listed(to), here = !strcmp(to, now_called(mine));
     if (base[0]) g_follow[0] = 0;
     plat_unlock(&g_lock);
     if (!base[0]) return;
-    if (came && !failed && there) {
-        net_post_text(follow_job, base);
+    if (here || (came && !failed && there)) {
+        const int state = seat_status(at, sizeof at, NULL, 0, NULL, 0);
+        if (!here) net_post_text(follow_job, to);
+        else if (strcmp(at, mine)) net_post_text(follow_job, mine);   // chosen for the next start
+        else if (state == SEAT_SEATED) say_here();
+        else net_post_text(here_job, mine);
         return;
     }
     sfmp_log("server: a friend's, %s, is not taken: %s", base, came && !failed ? "it isn't in the server list" : "the server list can't be read");
@@ -360,19 +395,19 @@ static void follow_go_on(int came, int failed) {
 }
 
 static void follow(Infinity *inf, const char *address) {
-    char base[256], seat[256], now[256];
+    char base[256], seat[256], mine[256] = "";
     if (!seatapi_base(address, base, sizeof base)) {
         sfmp_log("server: a friend's is not taken: no server address");
         not_followed(K("sfmp.server.bad", "That isn't a server address."), "");
         return;
     }
-    const int here = own_setting("seat", "SFMP_SEAT", seat, sizeof seat) && seatapi_base(seat, now, sizeof now) && !strcmp(now, base);
+    if (own_seat(seat, sizeof seat)) seatapi_base(seat, mine, sizeof mine);
     plat_lock(&g_lock);
-    const int fresh = g_listed_at && plat_ms() - g_listed_at < 60000 && listed(base);
-    snprintf(g_follow, sizeof g_follow, "%s", here || fresh ? "" : base);
+    const int fresh = !strcmp(mine, base) || (g_listed_at && plat_ms() - g_listed_at < 60000 && listed(now_called(base)));
+    snprintf(g_follow, sizeof g_follow, "%s", base);
     g_follow_until = plat_ms() + 20000;
     plat_unlock(&g_lock);
-    if (here || fresh) net_post_text(follow_job, base);
+    if (fresh) follow_go_on(1, 0);
     else infinity_browse(inf);   // on_listings goes on
 }
 
@@ -434,7 +469,7 @@ static void chosen(int followed, const char *text) {
     else if (g_api->notice) g_api->notice(text, 10);
 }
 
-enum { CHOSEN, TYPED, FOLLOWED, INSTEAD };   // on the page; typed there; to a friend; for one that is gone
+enum { CHOSEN, TYPED, FOLLOWED, STANDS_IN };   // on the page; typed there; to a friend; for one that is gone, until the game ends
 static void choose(const char *address, int how) {
     char base[256], seat[256], before[256] = "";
     const int followed = how == FOLLOWED;
@@ -448,32 +483,40 @@ static void choose(const char *address, int how) {
     free(st.lobby_ca);
     if (r.status != 200 || !st.lobby[0]) {
         sfmp_log("server: %s is not taken (%d %s)", base, r.status, r.code);
+        if (how == STANDS_IN) return;
         chosen(followed, r.status ? sfmp_tr(NULL, K("sfmp.server.not_ours", "That server isn't one for this game."))
                                   : sfmp_tr(NULL, K("sfmp.server.offline", "No server answers there.")));
         return;
     }
+    char named[340];
+    snprintf(named, sizeof named, "%s%s%s%s", st.name, st.name[0] ? " (" : "", base, st.name[0] ? ")" : "");
+    if (own_seat(seat, sizeof seat)) seatapi_base(seat, before, sizeof before);
+    if (how == STANDS_IN) {
+        own_stand_in(base);
+        if (seat_apply() < 0) {   // the game went online meanwhile
+            own_stand_in(NULL);
+            return;
+        }
+        sfmp_log("server: %s (%s) stands in for %s until the game ends", base, st.name, before);
+        sfmp_notice(15, K("sfmp.server.stands_in_now", "SpaceAnimalsMP: {old} doesn't answer right now. You play on {server} for now. The next start of the game asks {old} first."),
+                    "old", before, "server", named, NULL);
+        ui_invalidate();
+        return;
+    }
     net_note_set(NULL);
-    if (own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) seatapi_base(seat, before, sizeof before);
     own_select(base, st.identity);
-    if (own_setting("seat_typed", NULL, seat, sizeof seat) ? how != TYPED || strcmp(seat, base) : how == TYPED)
-        own_setting_set("seat_typed", how == TYPED ? base : NULL);
+    own_stand_in(NULL);
+    const int typed = how == TYPED || (followed && !strcmp(before, base) && own_setting("seat_typed", NULL, seat, sizeof seat) && !strcmp(seat, base));
+    if (own_setting("seat_typed", NULL, seat, sizeof seat) ? !typed || strcmp(seat, base) : typed)
+        own_setting_set("seat_typed", typed ? base : NULL);
     atomic_store(&g_none_answers, 0);
     sfmp_log("server: %s (%s) is chosen", base, st.name);
-    char here[256];
-    if (seat_status(here, sizeof here, NULL, 0, NULL, 0) == SEAT_SEATED && !strcmp(here, base))
-        friends_note(sfmp_tr(NULL, K("sfmp.server.here", "You are on that server already. Look for your friend in the game.")));
+    if (seat_status(seat, sizeof seat, NULL, 0, NULL, 0) == SEAT_SEATED && !strcmp(seat, base) && followed) say_here();
     if (seat_apply() < 0)
         sfmp_notice(10, K("sfmp.server.next_start", "SpaceAnimalsMP: you are online already. The next start of the game uses {server}."),
                      "server", st.name[0] ? st.name : base, NULL);
-    else if ((followed || how == INSTEAD) && strcmp(before, base)) {
-        char named[340];
-        snprintf(named, sizeof named, "%s%s%s%s", st.name, st.name[0] ? " (" : "", base, st.name[0] ? ")" : "");
-        if (how == INSTEAD)
-            sfmp_notice(15, K("sfmp.server.moved", "SpaceAnimalsMP: {old} doesn't answer and isn't in the server list any more. You play on {server} now."),
-                        "old", before, "server", named, NULL);
-        else
-            sfmp_notice(10, K("sfmp.server.now", "SpaceAnimalsMP: you play on {server} now."), "server", named, NULL);
-    }
+    else if (followed && strcmp(before, base))
+        sfmp_notice(10, K("sfmp.server.now", "SpaceAnimalsMP: you play on {server} now."), "server", named, NULL);
     ui_invalidate();
 }
 
@@ -489,6 +532,13 @@ static void follow_job(void *address) {
     choose(address, FOLLOWED);
     free(address);
 }
+static void here_job(void *address) {   // the server in use, which nobody is seated on: does it answer?
+    SeatApiStatus st;
+    memset(&st, 0, sizeof st);
+    if (!seatapi_status(address, &st).status) chosen(1, sfmp_tr(NULL, K("sfmp.server.offline", "No server answers there.")));
+    free(st.lobby_ca);
+    free(address);
+}
 static void choose_first(void *address) {
     if (no_server_yet()) choose(address, CHOSEN);   // else the player was quicker
     free(address);
@@ -497,7 +547,7 @@ static void choose_instead(void *address) {
     char old[256];
     if (gone(old, sizeof old)) {   // still
         sfmp_log("server: %s doesn't answer and isn't in the server list", old);
-        choose(address, INSTEAD);
+        choose(address, STANDS_IN);
     }
     free(address);
 }
@@ -618,6 +668,7 @@ void net_start(void) {
     g_follow[0] = 0, g_unreadable[0] = 0;
     atomic_store(&g_none_answers, 0);
     atomic_store(&g_looked_at, 0);
+    own_stand_in(NULL);
     net_note_set(NULL);
     // What Infinity's Launcher wrote is where the player goes: it is asked for the server on its own pages
     char seat[256], by[8];

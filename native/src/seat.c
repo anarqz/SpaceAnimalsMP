@@ -8,9 +8,9 @@
 // and the game's friends list (SubscribeFriendUsers) is the gamertag's friends. The seat is given back at exit.
 //
 // Settings: seat / SFMP_SEAT, the seat server ("https://host"). None: net.c takes the nearest official one of the server list;
-// seat_typed: the one the player typed, which net.c never puts another in the place of. And for a server
-// with accounts of its own, what own.c keeps; SFMP_PIN_NAME, SFMP_PIN and SFMP_CONSENT18 in the dev loop. friend_add /
-// SFMP_FRIEND_ADD: gamertags to befriend, comma-separated (friends.c).
+// seat_typed: the one the player typed, which none stands in for (net.c). And for a server with accounts of its own, what
+// own.c keeps; SFMP_PIN_NAME, SFMP_PIN and SFMP_CONSENT18 in the dev loop. friend_add / SFMP_FRIEND_ADD: gamertags to
+// befriend, comma-separated (friends.c).
 //
 // The player and the server may change until the game signs in (seat_ticket_wait) or looks its lobby up: seat_apply then
 // starts the seat again. After that the run keeps what it signed in with, and a change is the next start's.
@@ -157,7 +157,7 @@ static int look_at_server(void) {
     if (ok) {
         char seat[256], chosen[256], identity[256], theirs[256] = "";
         if (st.identity[0]) seatapi_base(st.identity, theirs, sizeof theirs);
-        // It takes other accounts than the settings say, as after it moved to Infinity's
+        // It takes other accounts than the settings say, as after it moved to Infinity's (the settings are not about a stand-in)
         if (own_setting("seat", NULL, seat, sizeof seat) && seatapi_base(seat, chosen, sizeof chosen) && !strcmp(chosen, g_base)) {
             own_setting("identity", NULL, identity, sizeof identity);
             if (strcmp(identity, theirs)) own_follow(g_base, theirs);
@@ -352,7 +352,7 @@ static int start_locked(void) {
     plat_lock(&g_id_lock);
     g_base[0] = 0;   // (another seat of before)
     plat_unlock(&g_id_lock);
-    if (!own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) return 0;
+    if (!own_seat(seat, sizeof seat)) return 0;
     if (!seatapi_base(seat, base, sizeof base)) {
         sfmp_log("seat: the setting `seat` is not a server address");
         return 0;
@@ -434,7 +434,7 @@ void seat_exit(void) {
 // Whether the seat that is held, or asked for, is still the one the player wants.
 static int still_right(void) {
     char seat[256], base[256], name[32];
-    if (!g_thread || !own_setting("seat", "SFMP_SEAT", seat, sizeof seat) || !seatapi_base(seat, base, sizeof base) || strcmp(base, g_base))
+    if (!g_thread || !own_seat(seat, sizeof seat) || !seatapi_base(seat, base, sizeof base) || strcmp(base, g_base))
         return 0;
     int kind = atomic_load(&g_kind), state = atomic_load(&g_state);
     if (kind == SEAT_KIND_OWN) {

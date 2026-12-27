@@ -42,6 +42,7 @@ typedef struct NetServer {
 enum { NET_SERVERS = 60 };
 uint32_t net_again_ms(uint32_t *wait);   // how long until the list is asked for again
 int net_private(const char *address);   // 1: on this computer or in a home's network: somebody's own
+int net_same(const char *address, const char *other);   // 1: one server, under these two addresses
 void net_look(void);                    // a page shows the list: read it again now and then
 int net_servers(NetServer *out, int cap, int *failed);   // official ones first, then the nearest
 void net_choose(const char *address, int typed);   // the player chose it, or typed it: looks at the server, then takes it
@@ -69,6 +70,10 @@ void own_start(void);                   // once, before anything reads an accoun
 int own_official(const char *server);   // 1: it is one of those
 int own_setting(const char *key, const char *env, char *out, size_t cap);   // the environment, else the mod's settings
 int own_setting_set(const char *key, const char *value);
+int own_seat(char *out, size_t cap);    // the server in use, as own_setting: the setting `seat`, or what stands in for it
+void own_stand_in(const char *server);  // instead of the player's own until the game ends; NULL: no more
+int own_stood_in_for(char *base, size_t cap);   // 1: one stands in, and the player's own is base
+int own_was_official(const char *origin);   // 1: an address that the official server had before
 // The player's account on this server, never another server's or Infinity's. 1 with a name.
 int own_read(const char *server, OwnAccount *out);
 // server is the one in use from now on; identity: whose accounts it takes ("" its own).

@@ -191,7 +191,7 @@ static void friends_build(const SarUiBuilder *b, void *user) {
         const int at = index_of(&v, f->name);
         uint32_t picture = ui_avatar_texture(at < 0 ? "" : v.list.friends[at].avatar_url);   // asked for here: this friend is on screen
         // Join: to the server they play on, when it is another one than the player's (its address, for Infinity's)
-        int can_join = at >= 0 && v.join[at][0] && !(seatapi_base(v.join[at], there, sizeof there) && !strcmp(here, there));
+        int can_join = at >= 0 && v.join[at][0] && !(seatapi_base(v.join[at], there, sizeof there) && net_same(here, there));
         const char *does[3];
         int what[3], n_does = 0;
         if (can_invite) does[n_does] = T(K("sfmp.invite.invite", "Invite")), what[n_does++] = 1;
