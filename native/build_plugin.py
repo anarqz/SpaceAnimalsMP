@@ -75,7 +75,9 @@ NO_FOLDERS = [f"-ffile-prefix-map={HOME}=~", f"-ffile-prefix-map={ROOT}={MOD_ID}
 A_USERS_FOLDER = re.compile(rb"(?i)[a-z]:[\\/]{1,2}users[\\/]{1,2}[\w.~-]+[\\/]|/(?:home|users)/[\w.-]+/")
 # Nor a game server's address: of Infinity's own names only Identity's and Beholder's, and no raw address
 INFINITY_NAMES = re.compile(rb"(?i)([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.(?:infinitymp|anarqz)\.dev")
-NAMES_TO_HAVE = (b"id", b"beholder", b"d")   # "d": the last 16 bytes of Identity's name, which the compiler compares by themselves
+# "d": the last 16 bytes of Identity's name, which the compiler compares by themselves. In a Linux library they may stand right
+# behind two constants of Rust's hash tables, "uespemos" and "arenegyl": one word to see
+NAMES_TO_HAVE = (b"id", b"beholder", b"d", b"uespemosarenegyld")
 # (1.1.1.1:80, a public DNS server: Infinity's library asks the system which way leads out, and sends nothing)
 RAW_ADDRESS = re.compile(rb"(?i)https?://(?!127\.|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}|(?<![\d.])(?!127\.|0\.0\.0\.0|1\.1\.1\.1:80(?!\d))\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}(?!\d)")
 # Infinity's library: Rust's target, and the file in the mod's folder. Not in plugin/: the runtime loads what is there
@@ -457,11 +459,11 @@ def check_reports(folder, data):
 
 def check_addresses():
     """What server_address finds, and what it leaves."""
-    for bad in ("https://play.infinitymp.dev", "a.b.ANARQZ.dev:7000", "http://203.0.113.5/x", "203.0.113.5:7001", "1.1.1.1:8080", "http://1.1.1.1"):
+    for bad in ("https://play.infinitymp.dev", "a.b.ANARQZ.dev:7000", "http://203.0.113.5/x", "203.0.113.5:7001", "1.1.1.1:8080", "http://1.1.1.1", "arenegyld.infinitymp.dev"):
         for data in (bad.encode(), f"\0{bad}\0".encode("utf-16-le"), b"x" + bad.encode("utf-16-le")):
             assert server_address(data), (bad, data)
     for good in ("https://id.infinitymp.dev https://beholder.infinitymp.dev https://id.anarqz.dev", "https://infinitymp.dev/x", "http://127.0.0.1:7999",
-                 "0.0.0.0:0", "relay1.1.1.1:80error", "version 1.2.3.4", "https://github.com/anarqz/SpaceAnimalsMP"):
+                 "0.0.0.0:0", "relay1.1.1.1:80error", "version 1.2.3.4", "https://github.com/anarqz/SpaceAnimalsMP", "uespemosarenegyld.infinitymp.dev"):
         assert not server_address(good.encode()), good
 
 
