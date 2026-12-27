@@ -2,13 +2,15 @@
 # Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
-"""The mod core's fake seat server (npln/mod-core/tests/fake_seat.py) with the lobbyCa a real server's status has.
+"""The mod core's fake seat server (npln/mod-core/tests/fake_seat.py) with the lobbyCa a real server's status has, and with
+POST /test/v1/hold {on}: while it is on, nobody who gives a seat back is answered (for 8 s at most). It says how many wait.
 
 usage: python -I seat_with_ca.py <fake_seat.py> <port file>
 """
 import base64
 import importlib.util
 import sys
+import time
 
 DER = bytes([0x30, 0x82, 0x01, 0x0B, 0xCA, 0xFE, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06])   # test_plugin.c kServerDer
 PEM = "-----BEGIN CERTIFICATE-----\n" + base64.b64encode(DER).decode() + "\n-----END CERTIFICATE-----\n"
@@ -26,5 +28,27 @@ def send_with_ca(self, status, body=None, headers=None):
 
 
 fake.Handler.send = send_with_ca
+post, delete = fake.Handler.do_POST, fake.Handler.do_DELETE
+hold = {"on": False, "waiting": 0}
+
+
+def post_or_hold(self):
+    if self.path != "/test/v1/hold":
+        return post(self)
+    hold["on"] = self.body()["on"]
+    send(self, 200, {"waiting": hold["waiting"]})
+
+
+def delete_later(self):
+    if self.path.startswith("/seat/v1/sessions/"):
+        hold["waiting"] += 1
+        until = time.monotonic() + 8
+        while hold["on"] and time.monotonic() < until:
+            time.sleep(0.05)
+        hold["waiting"] -= 1
+    delete(self)
+
+
+fake.Handler.do_POST, fake.Handler.do_DELETE = post_or_hold, delete_later
 sys.argv[1:] = sys.argv[2:]
 fake.main()

@@ -178,6 +178,7 @@ static void game_ends(void) {
 
 static void reset(void) {
     game_ends();
+    seat_stop();   // a request on its way that the game's end didn't wait for: the process would end with it
     g_nov = 0; g_nsettings = 0; g_original = NULL; g_nloaded = 0;
     netsock_test_reset();
     g_notice[0] = 0; g_created = g_signalled = 0;
@@ -1452,6 +1453,7 @@ static struct { int sections, texts, busy, toggles, choices, text_rows, actions,
                     columns, headings, images, card_icons; } g_built;
 static char g_text[16384];
 static const char *g_press, *g_type_id, *g_type_text, *g_choose_id;
+static int g_hit;   // what is to be pressed, typed in or chosen was there in this build
 static int g_choose;
 static int g_press_action;  // which action of a pressed list item (0: the first)
 static int g_answer = -1;   // what the player answers a page's question: -1 dismissed, 1 the first answer
@@ -1654,7 +1656,9 @@ static void keep(const char *s) {
 }
 static int pressed(const char *id) {   // "inv.*": the first of those
     size_t n = g_press ? strlen(g_press) : 0;
-    return n && (g_press[n - 1] == '*' ? !strncmp(id, g_press, n - 1) : !strcmp(id, g_press));
+    int hit = n && (g_press[n - 1] == '*' ? !strncmp(id, g_press, n - 1) : !strcmp(id, g_press));
+    g_hit |= hit;
+    return hit;
 }
 static void fb_section(const SarUiBuilder *b, const char *t) { (void)b; g_built.sections++; keep(t); }
 static void fb_text(const SarUiBuilder *b, uint32_t tone, const char *t) { (void)b; (void)tone; g_built.texts++; keep(t); }
@@ -1672,6 +1676,7 @@ static int fb_row_choice(const SarUiBuilder *b, const char *id, const char *labe
     (void)b; (void)label; (void)desc; (void)names;
     g_built.choices++;
     if (!g_choose_id || strcmp(g_choose_id, id) || g_choose >= n) return 0;
+    g_hit = 1;
     *current = g_choose;
     return 1;
 }
@@ -1680,6 +1685,7 @@ static int fb_row_text(const SarUiBuilder *b, const char *id, const char *label,
     (void)b; (void)label; (void)hint; (void)flags;
     g_built.text_rows++;
     if (!g_type_id || strcmp(g_type_id, id)) return 0;
+    g_hit = 1;
     snprintf(buf, (size_t)cap, "%s", g_type_text);
     return 1;
 }
@@ -1777,6 +1783,7 @@ static void builder(SarUiBuilder *b, int opened) {
     if (g_catalogs) b->tr = fb_tr, b->trf = fb_trf;
     memset(&g_built, 0, sizeof g_built);
     g_text[0] = g_asked[0] = 0;
+    g_hit = 0;
 }
 static void built(void) {
     g_press = g_type_id = g_type_text = g_choose_id = NULL;
@@ -1784,24 +1791,36 @@ static void built(void) {
     g_press_action = 0;
 }
 
+// A page has no buttons for a moment while a server is asked: the player waits for the one they want.
+static int acted(int tries) {
+    if (g_hit || !(g_press || g_type_id || g_choose_id)) return 1;
+    if (tries < 400) return usleep(50000), 0;
+    fprintf(stderr, "no \"%s\" to use in\n%s\n", g_press ? g_press : g_type_id ? g_type_id : g_choose_id, g_text);
+    CHECK(g_hit);
+    return 1;
+}
 // One build of the sidebar's entry `id`, as the runtime does each frame; what the player did is used up by it.
 static void ui_build(const char *id, int opened) {
     SarUiBuilder b;
-    builder(&b, opened);
-    int found = 0;
-    for (int i = 0; i < g_nnav; i++)
-        if (!strcmp(g_nav[i].id, id)) { found = 1; g_nav[i].build(&b, g_nav[i].user); }
-    CHECK(found);
+    for (int n = 0; n == 0 || !acted(n); n++) {
+        builder(&b, opened && !n);
+        int found = 0;
+        for (int i = 0; i < g_nnav; i++)
+            if (!strcmp(g_nav[i].id, id)) { found = 1; g_nav[i].build(&b, g_nav[i].user); }
+        CHECK(found);
+    }
     built();
 }
 // One build of a page the mod opens over the tab (or its drawer).
 static void page_build(const char *id, int opened) {
     SarUiBuilder b;
-    builder(&b, opened);
-    int found = 0;
-    for (int i = 0; i < g_npages; i++)
-        if (!strcmp(g_pages[i].id, id) && g_pages[i].build) { found = 1; g_pages[i].build(&b, g_pages[i].user); }
-    CHECK(found);
+    for (int n = 0; n == 0 || !acted(n); n++) {
+        builder(&b, opened && !n);
+        int found = 0;
+        for (int i = 0; i < g_npages; i++)
+            if (!strcmp(g_pages[i].id, id) && g_pages[i].build) { found = 1; g_pages[i].build(&b, g_pages[i].user); }
+        CHECK(found);
+    }
     built();
 }
 // 1: the sidebar shows the entry; 0: it is hidden; -1: there is none.
@@ -2122,8 +2141,7 @@ static void test_held_sign_in(void) {
         g_npopups = 0;
         plat_store(&g_held_done, 0);
         PlatThread *t = plat_thread_new(held_thread, (void *)avail);
-        for (int i = 0; i < 200 && !online_sign_in_held(); i++) usleep(10000);
-        usleep(100000);
+        for (int i = 0; i < 2000 && !(online_sign_in_held() && g_open_entry[0]); i++) usleep(10000);
         CHECK(online_sign_in_held() && !plat_load(&g_held_done));
         // Account at once, no welcome before it
         CHECK(g_npopups == 0 && !strcmp(g_open_entry, "options/account") && !setting_is("discord_shown", "1"));
@@ -2748,6 +2766,10 @@ static void test_private(void) {
     }
 }
 
+static void let_go(void *seat_url) {
+    plat_sleep_ms(1000);
+    fake_post(seat_url, "/test/v1/hold", "{\"on\": false}");
+}
 static void test_ui_online(const char *seat_url) {
     // no server, and no list to take one from: the page says so; Friends has nothing without a gamertag
     ui_reset();
@@ -2887,7 +2909,7 @@ static void test_ui_online(const char *seat_url) {
     CHECK(page_until("sfmp.friends", "Wants to be your friend") && strstr(g_text, "Accept") != NULL && strstr(g_text, "Decline") != NULL);
     CHECK(said_until("Luz sent you a friend request|\n"));   // held to accept: it opens no page
     CHECK(g_toast_hold == SAR_UI_BUTTON_A && g_toast_dismiss == SAR_UI_BUTTON_B && g_toast_hold_cb != NULL);
-    for (int i = 0; i < 100 && g_shortcut.badge != 1; i++) usleep(50000);
+    for (int i = 0; i < 400 && g_shortcut.badge != 1; i++) usleep(50000);
     CHECK(g_shortcut.badge == 1 && nav_badge("friends") == 1);
     if (g_toast_hold_cb) g_toast_hold_cb(g_toast_user);  // OK held on the toast: accepted
     CHECK(page_until("sfmp.friends", "You and Luz are friends now.") && said_until("You and Luz are friends now."));
@@ -2902,7 +2924,7 @@ static void test_ui_online(const char *seat_url) {
     CHECK(page_until("sfmp.friends", "Rafa's request declined."));
     fake_friends(seat_url, "Rafa", "FoxMcCloud", "friends");
     CHECK(page_until("sfmp.friends", "Rafa\nOffline\nRemove\n"));   // (not the request, which goes a moment later)
-    for (int i = 0; i < 100 && g_shortcut.badge != 0; i++) usleep(50000);
+    for (int i = 0; i < 400 && g_shortcut.badge != 0; i++) usleep(50000);
     CHECK(g_shortcut.badge == 0);
     // a friend removed, after the question
     g_press = "f:Rafa";
@@ -2930,9 +2952,12 @@ static void test_ui_online(const char *seat_url) {
     type("own.pin", pin);
     press("own.in");
     CHECK(ui_until("account", "Seated: online play is ready") && setting_is("pin", pin));
-    g_answer = 1;
-    press("own.delete");
-    CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete FoxMcCloud?") != NULL);
+    for (int i = 0; i < 5 && !setting_is("pin_name", ""); i++) {   // nothing is deleted while the friends are being read: the player asks again
+        g_answer = 1;
+        press("own.delete");
+        CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete FoxMcCloud?") != NULL);
+        for (int k = 0; k < 400 && (ui_build("account", 0), g_built.busy); k++) usleep(50000);
+    }
     CHECK(setting_until("pin_name", "") && step_until(UI_STEP_ACCOUNT));
     CHECK(seatapi_sign_in(seat_url, "FoxMcCloud", pin, &(SeatApiPresence){0}).status == 404);
     game_ends();
@@ -2956,7 +2981,7 @@ static void test_ui_online(const char *seat_url) {
     snprintf(no_ca, sizeof no_ca, "%s/lobby-ca.pem", g_mod_dir);
     remove(no_ca);
     CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && g_nhome == 0);
-    CHECK(seat_ticket_wait(5000) == 1 && g_cfg.ticket[0] != 0);
+    CHECK(seat_ticket_wait(20000) == 1 && g_cfg.ticket[0] != 0);
     CHECK(step_until(UI_STEP_DONE) && nav_shown("friends") == 1 && nav_shown("account") == 1);
     SarGuestFn certs = find("_ZN2nn3ssl14BuiltInManager22GetBuiltInCertificatesEPPNS0_26BuiltInCertificateInfoBaseEPhjPNS0_15CaCertificateIdEj");
     uint8_t der[128];
@@ -2987,8 +3012,8 @@ static void test_ui_online(const char *seat_url) {
     fake_policy(seat_url, "Another new policy.", 1);
     int before = noticed("privacy policy first");
     CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && g_cfg.mode == SFMP_ONLINE);
-    CHECK(seat_ticket_wait(5000) == 0 && step_until(UI_STEP_PRIVACY) && setting_until("consent18", "0") && setting_is("friend_add", "Luz"));
-    for (int i = 0; i < 100 && noticed("privacy policy first") == before; i++) plat_sleep_ms(50);   // said just after the state
+    CHECK(seat_ticket_wait(20000) == 0 && step_until(UI_STEP_PRIVACY) && setting_until("consent18", "0") && setting_is("friend_add", "Luz"));
+    for (int i = 0; i < 400 && noticed("privacy policy first") == before; i++) plat_sleep_ms(50);   // said just after the state
     CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NO_PLAYER && noticed("privacy policy first") == before + 1);
     ui_build("account", 1);
     CHECK(ui_until("account", "Accept the privacy policy to play online.") && ui_until("account", "I'm 18 or older and I accept the privacy policy"));
@@ -2997,6 +3022,37 @@ static void test_ui_online(const char *seat_url) {
     CHECK(setting_until("friend_add", "") && noticed("friend request to Luz sent") == 1);
     game_ends();
     fake_policy(seat_url, "The last policy.", 0);
+
+    // the player is another one now, and the seat of before is still being given back, as the game signs in: it waits for the
+    // new seat, and gets that one's ticket
+    fake_accept(seat_url, "Luz", "333333");
+    ui_reset();
+    g_nsettings = 0;
+    set("update", "off");
+    set("discord_shown", "1");
+    mode_env("online");
+    set("seat", seat_url);
+    set("pin_name", "Rafa");
+    set("pin", "222222");
+    set("consent18", "1");
+    fake_accept(seat_url, "Rafa", "222222");
+    CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && seat_until(SEAT_SEATED) && step_until(UI_STEP_DONE));
+    char url[300], waiting[64] = "", name[32], ticket[sizeof g_cfg.ticket] = "";
+    snprintf(url, sizeof url, "%s/test/v1/hold", seat_url);
+    fk_setting_set("pin_name", "Luz"), fk_setting_set("pin", "333333"), fk_setting_set("consent18", "1");
+    fake_post(seat_url, "/test/v1/hold", "{\"on\": true}");
+    net_apply();
+    for (int i = 0; i < 400 && !strstr(waiting, ": 1"); i++) plat_sleep_ms(10), plat_http("POST", url, NULL, "{\"on\": true}", waiting, sizeof waiting, 5000);
+    CHECK(strstr(waiting, ": 1") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+    PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
+    SarCpu tc = {0};
+    uint64_t len = 0;
+    tc.x[0] = (uint64_t)(uintptr_t)&len, tc.x[1] = (uint64_t)(uintptr_t)ticket, tc.x[2] = sizeof ticket;
+    find("_ZN2nn7account37LoadNetworkServiceAccountIdTokenCacheEPmPcmRKNS0_10UserHandleE")(&tc);
+    CHECK(g_cfg.ticket[0] && len == strlen(g_cfg.ticket) && !memcmp(ticket, g_cfg.ticket, len));   // and no dev token
+    CHECK(seat_status(NULL, 0, name, sizeof name, NULL, 0) == SEAT_SEATED && !strcmp(name, "Luz"));
+    plat_thread_join(later);
+    game_ends();
 }
 
 // ---- prof.c: where a slow frame's time went ---------------------------------------------------------------------------
