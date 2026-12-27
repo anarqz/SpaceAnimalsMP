@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 """Build a SpaceAnimalsMP release: the mod's package and the list of its hashes. Nothing is uploaded.
@@ -51,7 +51,7 @@ REPO = HERE.parent.parent
 sys.path[:0] = [str(REPO / "native"), str(REPO / "infinity-sdk" / "parts")]
 
 BUILD = REPO / "native" / "build"
-GITHUB = "InfinityMP/SpaceAnimalsMP"
+GITHUB = "anarqz/SpaceAnimalsMP"
 PRODUCT = "starfoxmp"
 VERSION_RULE = r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-rc\.[1-9]\d*)?"
 # the public half of the key the updaters of 0.1.0 to 0.2.0 were built with: what --key and --sign must sign as

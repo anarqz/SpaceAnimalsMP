@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 // The player-facing features. Each is driven by a setting in mod-settings/starfoxmp.ini and answers with a notice and a
@@ -152,7 +152,7 @@ void features_bug_report(InfinityReport *out) {
     int elsewhere = plat_getenv("SFMP_REPORT_DIR", to, sizeof to) && to[0];   // the tests'
     const InfinityReportConfig c = {
         .size = sizeof c, .file_count = FILES, .id = "starfoxmp", .name = "SpaceAnimalsMP", .version = SFMP_VERSION,
-        .issues = "https://github.com/InfinityMP/SpaceAnimalsMP/issues/new?template=bug_report.yml&labels=bug", .facts = facts,
+        .issues = "https://github.com/anarqz/SpaceAnimalsMP/issues/new?template=bug_report.yml&labels=bug", .facts = facts,
         .secrets = secrets, .secret_count = n, .files = files, .folder = elsewhere ? to : dir, .to_folder = elsewhere,
     };
     memset(out, 0, sizeof *out);

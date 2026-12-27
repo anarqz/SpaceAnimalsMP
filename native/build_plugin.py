@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 """Build the SpaceAnimalsMP mod for SpaceAnimalsRecomp with zig cc.
@@ -55,7 +55,7 @@ GAME_ID = "spaceanimalsmp"   # at the Beholder and the Identity Provider
 # The App ID of the mod's app on Infinity's site: no secret
 APP_ID = "app_starfoxmp_44c87e1b20bd45243dd04f7d"
 MOD_NAME = "SpaceAnimalsMP"
-MOD_REPO = "InfinityMP/SpaceAnimalsMP"   # the updater's
+MOD_REPO = "anarqz/SpaceAnimalsMP"   # the updater's
 ENV = "SFMP"
 JOBS = 4   # cargo's
 # SpaceAnimalsMP's names in the mod core (npln/mod-core/src/product.h) and in Infinity's parts (infinity_product.h)
@@ -355,7 +355,7 @@ def stage():
         "has_plugin": True,
         "hooks": "hooks.txt",
         "description": "Online play on community SpaceAnimalsMP servers.",
-        "homepage": "https://github.com/InfinityMP/SpaceAnimalsMP",
+        "homepage": "https://github.com/anarqz/SpaceAnimalsMP",
     }
     (mod / "mod.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     shutil.copy2(HERE / "hooks.txt", mod / "hooks.txt")

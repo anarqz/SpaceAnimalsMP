@@ -13,7 +13,7 @@ what is this game's own of each, on the shared engine of
 > (`tools/dev/loopback.ps1`). The mod's ONLINE tab in SpaceAnimalsRecomp's menu opens on **Account**: who plays, and the
 > nearest official server, taken for you. Started from the Infinity Launcher you are signed in already; without it, sign
 > in once with Discord there. Then friends, debug mode, bug report, updates and the community invitation. Releases are on the
-> [Releases](https://github.com/InfinityMP/SpaceAnimalsMP/releases) page.
+> [Releases](https://github.com/anarqz/SpaceAnimalsMP/releases) page.
 
 > [!IMPORTANT]
 > **Use [the latest SpaceAnimalsRecomp from our fork](https://github.com/InfinityMP/SpaceAnimalsRecomp/releases/latest).**
@@ -57,7 +57,7 @@ Settings live in SpaceAnimalsRecomp's `mod-settings/starfoxmp.ini`. For developm
 ## Get the sources
 
 ```sh
-git clone --recurse-submodules https://github.com/InfinityMP/SpaceAnimalsMP.git
+git clone --recurse-submodules https://github.com/anarqz/SpaceAnimalsMP.git
 git submodule update --init          # in a checkout made without --recurse-submodules, and after a pull that moves one
 ```
 
@@ -116,6 +116,7 @@ For development, `tools/dev/loopback.ps1` builds the server and the mod and star
 | [`rust/`](rust) | the server, a Cargo workspace on `npln/rust` and [npln-protocol](https://github.com/anarqz/npln-protocol): `rules` (SpaceAnimalsMP's identity and the game's rules: its tenant, 28-character user ids, the party lobby beside the matchmaking lobby, 8 players, public matches that fill up before another opens) and `server` (the program: `host`, `seat`, `lobby`, `admin`) |
 | [`config/`](config) | an example server config |
 | [`deploy/docker`](deploy/docker), `compose.yaml`, `.env.example` | the server in a container |
+| [`infinity.json`](infinity.json), `infinity-texts.json` | the game in the Infinity Launcher's library; the Release workflow puts both into each release |
 | [`tools/dev`](tools/dev) | the development loop: a local server and two game instances on it |
 | [`tools/host`](tools/host) | run the seat server from a checkout (macOS, Linux) |
 | [`tools/release`](tools/release) | `release.py`: the release's package and its `SHA256SUMS`, as [the Release workflow](.github/workflows/release.yml) builds them for a tag; notes come from [`CHANGELOG.md`](CHANGELOG.md) |

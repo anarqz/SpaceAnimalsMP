@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "O actualizador detívose sen resposta (código %ld): a Seguridade de Windows ou un antivirus puido bloquear ou eliminar starfoxmp-updater.exe.",
- "sdk.update.by_hand": "Instálaa a man: descarga starfoxmp-mod-%s.zip de github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Instálaa a man: descarga starfoxmp-mod-%s.zip de github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "Non se puido interpretar a lista de versións.",
  "sdk.update.feed_http": "Non se puido ler a lista de versións (HTTP %d). Téntao de novo máis tarde.",
  "sdk.update.feed_memory": "Non hai memoria abonda para ler a lista de versións.",

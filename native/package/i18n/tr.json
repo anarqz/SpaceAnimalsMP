@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "Güncelleyici yanıt vermeden durdu (kod %ld): Windows Güvenliği veya bir virüsten koruma programı starfoxmp-updater.exe dosyasını engellemiş ya da silmiş olabilir.",
- "sdk.update.by_hand": "Elle yükle: github.com/InfinityMP/SpaceAnimalsMP/releases adresinden starfoxmp-mod-%s.zip dosyasını indir.",
+ "sdk.update.by_hand": "Elle yükle: github.com/anarqz/SpaceAnimalsMP/releases adresinden starfoxmp-mod-%s.zip dosyasını indir.",
  "sdk.update.feed_bad": "Sürüm listesi anlaşılamadı.",
  "sdk.update.feed_http": "Sürüm listesi okunamadı (HTTP %d). Daha sonra tekrar dene.",
  "sdk.update.feed_memory": "Sürüm listesini okumak için yeterli bellek yok.",

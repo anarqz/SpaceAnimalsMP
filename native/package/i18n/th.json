@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "ตัวอัปเดตหยุดทำงานโดยไม่ตอบกลับ (รหัส %ld): ความปลอดภัยของ Windows หรือโปรแกรมป้องกันไวรัสอาจบล็อกหรือลบ starfoxmp-updater.exe",
- "sdk.update.by_hand": "ติดตั้งด้วยตัวเอง: ดาวน์โหลด starfoxmp-mod-%s.zip จาก github.com/InfinityMP/SpaceAnimalsMP/releases",
+ "sdk.update.by_hand": "ติดตั้งด้วยตัวเอง: ดาวน์โหลด starfoxmp-mod-%s.zip จาก github.com/anarqz/SpaceAnimalsMP/releases",
  "sdk.update.feed_bad": "อ่านรายการเวอร์ชันแล้วไม่เข้าใจ",
  "sdk.update.feed_http": "อ่านรายการเวอร์ชันไม่ได้ (HTTP %d) โปรดลองใหม่ภายหลัง",
  "sdk.update.feed_memory": "หน่วยความจำไม่พอสำหรับอ่านรายการเวอร์ชัน",

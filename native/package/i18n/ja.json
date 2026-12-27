@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "アップデーターが応答なしで停止しました (コード %ld)。Windowsセキュリティまたはウイルス対策ソフトが starfoxmp-updater.exe をブロックまたは削除した可能性があります。",
- "sdk.update.by_hand": "手動でインストールしてください: github.com/InfinityMP/SpaceAnimalsMP/releases から starfoxmp-mod-%s.zip をダウンロードします。",
+ "sdk.update.by_hand": "手動でインストールしてください: github.com/anarqz/SpaceAnimalsMP/releases から starfoxmp-mod-%s.zip をダウンロードします。",
  "sdk.update.feed_bad": "リリースの一覧の内容を読み取れませんでした。",
  "sdk.update.feed_http": "リリースの一覧を読み込めませんでした（HTTP %d）。あとでもう一度試してください。",
  "sdk.update.feed_memory": "メモリが足りず、リリースの一覧を読み込めません。",

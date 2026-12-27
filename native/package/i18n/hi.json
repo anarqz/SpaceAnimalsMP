@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "अपडेटर बिना जवाब दिए रुक गया (कोड %ld): हो सकता है कि Windows सुरक्षा या किसी एंटीवायरस ने starfoxmp-updater.exe को ब्लॉक कर दिया हो या हटा दिया हो.",
- "sdk.update.by_hand": "इसे खुद इंस्टॉल करें: starfoxmp-mod-%s.zip को github.com/InfinityMP/SpaceAnimalsMP/releases से डाउनलोड करें.",
+ "sdk.update.by_hand": "इसे खुद इंस्टॉल करें: starfoxmp-mod-%s.zip को github.com/anarqz/SpaceAnimalsMP/releases से डाउनलोड करें.",
  "sdk.update.feed_bad": "रिलीज़ की सूची समझ में नहीं आई.",
  "sdk.update.feed_http": "रिलीज़ की सूची पढ़ी नहीं जा सकी (HTTP %d). बाद में फिर कोशिश करें.",
  "sdk.update.feed_memory": "रिलीज़ की सूची पढ़ने के लिए मेमोरी कम पड़ गई.",

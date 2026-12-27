@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "更新程序未回应就停止了（代码 %ld）：Windows 安全中心或杀毒软件可能拦截或删除了 starfoxmp-updater.exe。",
- "sdk.update.by_hand": "请手动安装：从 github.com/InfinityMP/SpaceAnimalsMP/releases 下载 starfoxmp-mod-%s.zip。",
+ "sdk.update.by_hand": "请手动安装：从 github.com/anarqz/SpaceAnimalsMP/releases 下载 starfoxmp-mod-%s.zip。",
  "sdk.update.feed_bad": "无法解析发布版本列表。",
  "sdk.update.feed_http": "无法读取发布版本列表（HTTP %d）。请稍后重试。",
  "sdk.update.feed_memory": "内存不足，无法读取发布版本列表。",

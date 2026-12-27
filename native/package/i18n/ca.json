@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "L'actualitzador s'ha aturat sense resposta (codi %ld): pot ser que la Seguretat de Windows o un antivirus hagi blocat o eliminat starfoxmp-updater.exe.",
- "sdk.update.by_hand": "Instal·la-la a mà: baixa starfoxmp-mod-%s.zip de github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Instal·la-la a mà: baixa starfoxmp-mod-%s.zip de github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "No s'ha pogut interpretar la llista de versions.",
  "sdk.update.feed_http": "No s'ha pogut llegir la llista de versions (HTTP %d). Torna-ho a provar més tard.",
  "sdk.update.feed_memory": "No hi ha prou memòria per llegir la llista de versions.",

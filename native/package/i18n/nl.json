@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "De updater stopte zonder antwoord (code %ld): Windows-beveiliging of een antivirusprogramma heeft starfoxmp-updater.exe misschien geblokkeerd of verwijderd.",
- "sdk.update.by_hand": "Installeer hem met de hand: download starfoxmp-mod-%s.zip van github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Installeer hem met de hand: download starfoxmp-mod-%s.zip van github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "De lijst met versies is onleesbaar.",
  "sdk.update.feed_http": "De lijst met versies kon niet worden gelezen (HTTP %d). Probeer het later opnieuw.",
  "sdk.update.feed_memory": "Niet genoeg geheugen om de lijst met versies te lezen.",

@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "Program pembaruan berhenti tanpa jawaban (kode %ld): Keamanan Windows atau antivirus mungkin memblokir atau menghapus starfoxmp-updater.exe.",
- "sdk.update.by_hand": "Pasang secara manual: unduh starfoxmp-mod-%s.zip dari github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Pasang secara manual: unduh starfoxmp-mod-%s.zip dari github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "Daftar rilis tidak dapat dipahami.",
  "sdk.update.feed_http": "Daftar rilis tidak dapat dibaca (HTTP %d). Coba lagi nanti.",
  "sdk.update.feed_memory": "Memori tidak cukup untuk membaca daftar rilis.",

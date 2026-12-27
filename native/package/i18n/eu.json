@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "Eguneratzailea erantzunik gabe gelditu da (kodea: %ld): baliteke Windows segurtasunak edo antibirus batek starfoxmp-updater.exe blokeatu edo ezabatu izana.",
- "sdk.update.by_hand": "Instalatu eskuz: deskargatu starfoxmp-mod-%s.zip helbide honetatik: github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Instalatu eskuz: deskargatu starfoxmp-mod-%s.zip helbide honetatik: github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "Ezin izan da bertsioen zerrenda ulertu.",
  "sdk.update.feed_http": "Ezin izan da bertsioen zerrenda irakurri (HTTP %d). Saiatu berriro geroago.",
  "sdk.update.feed_memory": "Ez dago nahikoa memoria bertsioen zerrenda irakurtzeko.",

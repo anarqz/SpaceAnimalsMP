@@ -7,7 +7,10 @@
 # - Run it by hand (Actions > Release > Run workflow) to build the same two files as run artifacts only, without
 #   touching releases: that is how to test a change to the packaging.
 #
-# The two files are the whole release: the mod offers a release for Install when it has both, and its updater checks
+# The draft also gets infinity.json and infinity-texts.json, for the Infinity Launcher's library, as they are in the
+# repository. A release that is published already is left alone.
+#
+# The zip and SHA256SUMS are all the updater needs: the mod offers a release for Install when it has both, and it checks
 # the zip's SHA-256 against SHA256SUMS. Nothing is signed here and no secret is used (tools/release/release.py says
 # how a signature is added by hand for the mods up to 0.2.0, which still ask for one).
 name: Release
@@ -138,6 +141,15 @@ jobs:
           [ -f "starfoxmp-mod-$v.zip" ] || { echo "no starfoxmp-mod-$v.zip"; exit 1; }
           tail -n +2 SHA256SUMS | sha256sum -c -
 
+      - name: The game library's files beside them
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          texts, said = pathlib.Path("infinity-texts.json").read_bytes(), json.loads(pathlib.Path("infinity.json").read_text("utf-8"))["texts"]
+          assert said["sha256"] == hashlib.sha256(texts).hexdigest(), "infinity.json names another infinity-texts.json"
+          PY
+          cp infinity.json infinity-texts.json dist/
+
       - name: Notes (this version's CHANGELOG entry)
         run: |
           v="$(tr -d '\r\n' < VERSION)"
@@ -156,7 +168,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          if [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "$GITHUB_REF_NAME is published already: its files stay as they are"; exit 1
+          elif gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
             pre=""

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+# Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 """A SpaceAnimalsMP release that is not on GitHub: built here, served on 127.0.0.1.
@@ -13,8 +13,8 @@ For trying the mod's Updates page and its updater from end to end without a GitH
      (git ignores scratch/), packages it as native/build_plugin.py --package does, and writes its SHA256SUMS, into
      scratch/update-dev/releases/<tag>/: the two assets of a release;
   2. serves, until Ctrl+C, what the mod and its updater ask GitHub for:
-        GET /repos/InfinityMP/SpaceAnimalsMP/releases                         the release list (infinity-sdk/parts' update.c)
-        GET /repos/InfinityMP/SpaceAnimalsMP/releases/download/<tag>/<name>   an asset (starfoxmp-updater)
+        GET /repos/anarqz/SpaceAnimalsMP/releases                         the release list (infinity-sdk/parts' update.c)
+        GET /repos/anarqz/SpaceAnimalsMP/releases/download/<tag>/<name>   an asset (starfoxmp-updater)
 
 Then, in the terminal the game is started from:
 
@@ -34,7 +34,7 @@ import threading
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 DEV = REPO / "scratch" / "update-dev"
-LIST_PATH = "/repos/InfinityMP/SpaceAnimalsMP/releases"
+LIST_PATH = "/repos/anarqz/SpaceAnimalsMP/releases"
 
 
 def tag_of(version):

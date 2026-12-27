@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "Trình cập nhật đã dừng mà không trả lời (mã %ld): có thể Bảo mật Windows hoặc phần mềm diệt virus đã chặn hoặc xóa starfoxmp-updater.exe.",
- "sdk.update.by_hand": "Hãy cài thủ công: tải starfoxmp-mod-%s.zip từ github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Hãy cài thủ công: tải starfoxmp-mod-%s.zip từ github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "Không đọc hiểu được danh sách bản phát hành.",
  "sdk.update.feed_http": "Không đọc được danh sách bản phát hành (HTTP %d). Hãy thử lại sau.",
  "sdk.update.feed_memory": "Không đủ bộ nhớ để đọc danh sách bản phát hành.",

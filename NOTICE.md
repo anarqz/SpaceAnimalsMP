@@ -5,7 +5,7 @@ NobodyPlaysLonelyNow's additional terms (`npln/ADDITIONAL-TERMS.md`). Copyright 
 
 > Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 
-The mod shows that line, with this license and the source link https://github.com/InfinityMP/SpaceAnimalsMP, on its
+The mod shows that line, with this license and the source link https://github.com/anarqz/SpaceAnimalsMP, on its
 Account page (ONLINE > Account, About); the server prints it at start and with `--version`. Keep them there.
 
 Releases up to 0.3.4 were offered under the GNU General Public License, version 3 or later, and keep that license.

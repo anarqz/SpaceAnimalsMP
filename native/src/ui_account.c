@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 // Account, the ONLINE tab's one entry for getting connected:
@@ -295,7 +295,7 @@ static void server_part(const SarUiBuilder *b, const char *server, const char *w
 // on every state of the page, as written and untranslated, its link one press away; beside it the license and where
 // SpaceAnimalsMP's source is.
 #define NPLN_URL "https://github.com/InfinityMP/NobodyPlaysLonelyNow"
-#define SFMP_SOURCE_URL "https://github.com/InfinityMP/SpaceAnimalsMP"
+#define SFMP_SOURCE_URL "https://github.com/anarqz/SpaceAnimalsMP"
 static const char *const kAttribution = "Built on NobodyPlaysLonelyNow by anarqz, " NPLN_URL;
 static const char *const kLicenseLine = "GNU AGPL-3.0-or-later + ADDITIONAL-TERMS.md";
 static void about(const SarUiBuilder *b) {

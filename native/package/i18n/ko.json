@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "업데이트 프로그램이 응답 없이 멈췄습니다 (코드 %ld): Windows 보안이나 백신 프로그램이 starfoxmp-updater.exe를 차단하거나 삭제했을 수 있습니다.",
- "sdk.update.by_hand": "직접 설치하세요: github.com/InfinityMP/SpaceAnimalsMP/releases에서 starfoxmp-mod-%s.zip을 내려받으세요.",
+ "sdk.update.by_hand": "직접 설치하세요: github.com/anarqz/SpaceAnimalsMP/releases에서 starfoxmp-mod-%s.zip을 내려받으세요.",
  "sdk.update.feed_bad": "릴리스 목록을 해석하지 못했습니다.",
  "sdk.update.feed_http": "릴리스 목록을 읽지 못했습니다(HTTP %d). 나중에 다시 시도하세요.",
  "sdk.update.feed_memory": "메모리가 부족해 릴리스 목록을 읽을 수 없습니다.",

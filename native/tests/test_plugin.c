@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/InfinityMP/SpaceAnimalsMP
+// Copyright (C) 2026 anarqz and contributors. Part of SpaceAnimalsMP: https://github.com/anarqz/SpaceAnimalsMP
 // Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 // (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 // The plugin against a fake SpaceAnimalsRecomp: its init, the trace hook and the online overrides, run on the host.
@@ -1829,7 +1829,7 @@ static void test_ui(void) {
     CHECK(strstr(g_text, "Saved starfoxmp-bug-") != NULL && g_invalidated >= 1);
     g_press = "bug.issue";
     ui_build("bug", 0);
-    CHECK(strstr(g_opened_url, "github.com/InfinityMP/SpaceAnimalsMP/issues/new") != NULL);
+    CHECK(strstr(g_opened_url, "github.com/anarqz/SpaceAnimalsMP/issues/new") != NULL);
     g_press = "bug.copy";
     ui_build("bug", 0);
     CHECK(strstr(g_clip, "starfoxmp-bug-") != NULL);
@@ -2335,12 +2335,12 @@ static void test_ui_online(const char *seat_url) {
     // and SpaceAnimalsMP's source
     CHECK(strstr(g_text, "Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow\n") != NULL);
     CHECK(strstr(g_text, "GNU AGPL-3.0-or-later + ADDITIONAL-TERMS.md") != NULL &&
-          strstr(g_text, "https://github.com/InfinityMP/SpaceAnimalsMP") != NULL);
+          strstr(g_text, "https://github.com/anarqz/SpaceAnimalsMP") != NULL);
     g_opened_url[0] = 0;
     press("about.npln");
     CHECK(!strcmp(g_opened_url, "https://github.com/InfinityMP/NobodyPlaysLonelyNow"));
     press("about.source");
-    CHECK(!strcmp(g_opened_url, "https://github.com/InfinityMP/SpaceAnimalsMP"));
+    CHECK(!strcmp(g_opened_url, "https://github.com/anarqz/SpaceAnimalsMP"));
     page_build("sfmp.friends", 1);
     CHECK(strstr(g_text, "sign in on ONLINE > Account first") != NULL && g_built.text_rows == 0);
     game_ends();

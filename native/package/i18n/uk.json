@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "Програма оновлення зупинилася без відповіді (код %ld): можливо, Безпека Windows або антивірус заблокували чи видалили starfoxmp-updater.exe.",
- "sdk.update.by_hand": "Встановіть вручну: завантажте starfoxmp-mod-%s.zip з github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "Встановіть вручну: завантажте starfoxmp-mod-%s.zip з github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "Не вдалося розібрати список версій.",
  "sdk.update.feed_http": "Не вдалося прочитати список версій (HTTP %d). Спробуйте пізніше.",
  "sdk.update.feed_memory": "Бракує пам'яті, щоб прочитати список версій.",

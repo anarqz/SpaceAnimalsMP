@@ -1,6 +1,6 @@
 {
  "sdk.update.blocked": "توقف برنامج التحديث دون رد (الرمز %ld): ربما حظر أمان Windows أو برنامج مكافحة الفيروسات الملف starfoxmp-updater.exe أو حذفه.",
- "sdk.update.by_hand": "ثبته يدويا: نزل starfoxmp-mod-%s.zip من github.com/InfinityMP/SpaceAnimalsMP/releases.",
+ "sdk.update.by_hand": "ثبته يدويا: نزل starfoxmp-mod-%s.zip من github.com/anarqz/SpaceAnimalsMP/releases.",
  "sdk.update.feed_bad": "تعذر فهم قائمة الإصدارات.",
  "sdk.update.feed_http": "تعذرت قراءة قائمة الإصدارات (HTTP %d). حاول مرة أخرى لاحقا.",
  "sdk.update.feed_memory": "الذاكرة لا تكفي لقراءة قائمة الإصدارات.",
