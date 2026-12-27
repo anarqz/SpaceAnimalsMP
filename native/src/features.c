@@ -98,7 +98,6 @@ static void updates_end(void) {
 }
 
 void features_start(void) {
-    own_migrate();     // the official server's old address in the settings, rewritten once
     net_start();
     friends_start();
     atomic_store(&g_tell, !is("update", "off"));

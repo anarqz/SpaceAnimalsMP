@@ -42,7 +42,8 @@ typedef struct NetServer {
 enum { NET_SERVERS = 60 };
 void net_look(void);                    // a page shows the list: read it again now and then
 int net_servers(NetServer *out, int cap, int *failed);   // official ones first, then the nearest
-void net_choose(const char *address);   // the player named it: looks at the server, then takes it
+void net_choose(const char *address, int typed);   // the player chose it, or typed it: looks at the server, then takes it
+int net_none_answers(void);             // 1: the list is there, and no official server of it answers
 void net_apply(void);                   // seat_apply, on the worker
 
 // What the last question to the network or a server came to, for the page that asked. 0: nothing to say.
@@ -59,7 +60,10 @@ typedef struct OwnAccount {
     char name[17], pin[48];
     int consent;                        // to the server's privacy policy, 18 or older
 } OwnAccount;
-void own_migrate(void);                 // the official server's old addresses in the settings, once at the start
+// The official servers of the server list, "address,address": kept for when there is no list. 1: they are others than before.
+enum { OWN_OFFICIALS_MAX = 480 };
+int own_officials(const char *list);
+int own_official(const char *server);   // 1: it is one of those
 int own_setting(const char *key, const char *env, char *out, size_t cap);   // the environment, else the mod's settings
 int own_setting_set(const char *key, const char *value);
 // The player's account on this server, never another server's or Infinity's. 1 with a name.

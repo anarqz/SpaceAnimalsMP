@@ -290,7 +290,13 @@ static void server_part(const SarUiBuilder *b, const char *server, const char *w
     b->section(b, T(K("sfmp.server.title", "Server")));
     seat_part(b, server, why, state);
     if (net_note(note, sizeof note)) b->text(b, SAR_UI_TONE_WARN, note);
-    if (!n) b->text(b, SAR_UI_TONE_DIM, failed || net_missing() ? T(K("sfmp.server.list_failed", "The server list can't be read right now."))
+    if (!server[0] && failed && !n)
+        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.server.none", "There is no server to play on yet, because the server list can't be read. It is tried again by "
+                                                             "itself. Check your connection.")));
+    else if (!server[0] && net_none_answers())
+        b->text(b, SAR_UI_TONE_WARN, T(K("sfmp.server.none_answers", "No official server answers right now. It is tried again by itself. You can also choose a "
+                                                                     "server here.")));
+    else if (!n) b->text(b, SAR_UI_TONE_DIM, failed || net_missing() ? T(K("sfmp.server.list_failed", "The server list can't be read right now."))
                                                                 : T(K("sfmp.server.looking", "Looking for servers...")));
     for (int i = 0; i < n; i++) {   // the official ones come first
         if (!i || list[i].official != list[i - 1].official) {
@@ -307,11 +313,11 @@ static void server_part(const SarUiBuilder *b, const char *server, const char *w
         int used = !strcmp(list[i].address, server);
         if (item(b, id, list[i].name, detail, used ? SAR_UI_TONE_OK : SAR_UI_TONE_NORMAL, (SarUiIcon){0},
                  used ? NULL : T(K("sfmp.account.choose", "Choose"))) && !used)
-            net_choose(list[i].address);
+            net_choose(list[i].address, 0);
     }
     if (any) b->list_end(b);
     b->row_text(b, "srv.address", T(K("sfmp.server.address", "Another server's address")), "https://...", typed, (int)sizeof typed, 0);
-    if (typed[0] && b->button(b, "srv.use", T(K("sfmp.server.use", "Use this server")), SAR_UI_BUTTON_NORMAL)) net_choose(typed);
+    if (typed[0] && b->button(b, "srv.use", T(K("sfmp.server.use", "Use this server")), SAR_UI_BUTTON_NORMAL)) net_choose(typed, 1);
 }
 
 // ---- About: the attribution line NobodyPlaysLonelyNow's license asks for (npln/ADDITIONAL-TERMS.md sections 1 and 3),

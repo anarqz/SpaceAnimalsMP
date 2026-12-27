@@ -1028,7 +1028,7 @@ static void test_clean(void) {
         {"GET https://play.example.net:7000/seat/v1/status failed", "GET https://<address>/seat/v1/status failed"},
         {"http://1.2.3.4:7002, http://[2001:db8::1]:80/x", "http://<address>, http://<address>/x"},
         {"https://github.com@evil.example.net/ https://notgithub.com/", "https://<address>/ https://<address>/"},
-        {"https://spaceanimalsmp.infinitymp.dev/a https://api.github.com/b", NULL},
+        {"https://id.infinitymp.dev/a https://api.github.com/b", NULL},
         {"[    11.250] 2026-12-26 12:30:11 Windows 10.0.26300, driver 32.0.15.7270, v1.1.1, 1.2.3.4.5", NULL},
         {"nn::account::GetNickname 1:2 ::", NULL}, {"", NULL},
     };
@@ -2366,10 +2366,12 @@ static void press(const char *id) {
     ui_build("account", 0);
 }
 
-// The official server moved to infinitymp.dev (0.3.5): a `seat` that names one of its old addresses is rewritten to
-// the new one, once, at start; another server is left as it is. The address is the build's (build_plugin.py PRODUCT).
-static void test_retired_server(void) {
-    static const char *const kOld[] = {"http://216.238.102.237:7001", "https://spaceanimalsmp.anarqz.dev/", "https://example.net"};
+// The server in the settings, whoever wrote it there, is the one: no address is turned into another, and there is none
+// without a list.
+static void test_saved_server(void) {
+    static const char *const kOld[] = {"http://203.0.113.5:7001", "https://old.example/", "https://example.net"};
+    char base[256];
+    CHECK(!seatapi_base("", base, sizeof base) && !seatapi_retired("https://old.example"));
     for (int i = 0; i < 3; i++) {
         ui_reset();
         g_nsettings = 0;
@@ -2378,7 +2380,7 @@ static void test_retired_server(void) {
         mode_env("trace");
         set("seat", kOld[i]);
         CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0);
-        CHECK(setting_is("seat", i < 2 ? "https://spaceanimalsmp.infinitymp.dev" : "https://example.net"));
+        CHECK(setting_is("seat", kOld[i]));
         game_ends();
     }
 }
@@ -2426,14 +2428,44 @@ static void test_accounts(void) {
     own_forget(two);
     CHECK(setting_is("pin_name", "") && setting_is("pin", "") && !own_read(two, &a));
 
-    // the official server's kept account is under its first address, where 0.3.x looks for it
-    snprintf(a.name, sizeof a.name, "Slippy"), snprintf(a.pin, sizeof a.pin, "135790"), a.consent = 1;
-    own_keep(SEATAPI_DEFAULT_SERVER, &a);
-    uint64_t h = 1469598103934665603ull;
-    for (const char *p = "http://216.238.102.237:7001"; *p; p++) h = (h ^ (uint64_t)(unsigned char)*p) * 1099511628211ull;
-    char slot[48];
-    snprintf(slot, sizeof slot, "acct.%016llx.name", (unsigned long long)h);
-    CHECK(setting_is(slot, "Slippy"));
+    // The official server's account as 0.3.x and 0.4.0 left it, under the key of its first address. It has a new name now
+#define OLD_SLOT "acct.b707213be6a388ca."
+    const char *old_name = "https://old.example", *now = "https://now.example", *second = "https://second.example";
+    g_nsettings = 0;
+    set("acct.list", "b707213be6a388ca");
+    set(OLD_SLOT "server", old_name);
+    set(OLD_SLOT "name", "Slippy");
+    set(OLD_SLOT "pin", "135790");
+    set(OLD_SLOT "consent", "1");
+    CHECK(!own_read(now, &a) && !own_official(now));   // nobody said that it is official
+    CHECK(own_officials(now) && !own_officials(now) && own_official(now) && !own_official(old_name));
+    CHECK(own_read(now, &a) && !strcmp(a.name, "Slippy") && !strcmp(a.pin, "135790") && a.consent);
+    CHECK(!own_read(two, &a) && !a.pin[0]);          // and for no other server
+    CHECK(!own_read("https://now.example.net", &a) && !own_read("https://now.exampl", &a));
+    set("seat", now);                                // Infinity's Launcher wrote the server, and it knows no account for it
+    CHECK(own_read(now, &a) && !strcmp(a.pin, "135790"));
+    own_select(two, ""), own_select(now, "");        // as the account in use too, where 0.4.0 looks first
+    CHECK(setting_is("pin_name", "Slippy") && setting_is("pin", "135790") && setting_is(OLD_SLOT "pin", "135790"));
+    snprintf(a.name, sizeof a.name, "Falco"), snprintf(a.pin, sizeof a.pin, "246810"), a.consent = 1;
+    own_keep(now, &a);                               // another gamertag there: 0.4.0 finds that one
+    CHECK(setting_is(OLD_SLOT "name", "Falco") && setting_is(OLD_SLOT "pin", "246810") && setting_is(OLD_SLOT "server", now) && setting_is("pin", "246810"));
+    CHECK(own_officials("https://now.example,https://second.example"));
+    CHECK(own_read(now, &a) && !own_read(second, &a) && !a.pin[0]);   // one official server's PIN is not another's
+    snprintf(a.name, sizeof a.name, "Peppy"), snprintf(a.pin, sizeof a.pin, "111222"), a.consent = 1;
+    own_keep(second, &a);
+    CHECK(own_read(second, &a) && !strcmp(a.name, "Peppy") && setting_is(OLD_SLOT "name", "Falco"));
+    own_forget(now);                                 // signed out is signed out
+    CHECK(!own_read(now, &a) && setting_is("pin", "") && own_read(second, &a));
+
+    // an account made there before the list was read once: found all the same, and gone when the player signs out
+    g_nsettings = 0;
+    snprintf(a.name, sizeof a.name, "Krystal"), snprintf(a.pin, sizeof a.pin, "333444"), a.consent = 1;
+    own_keep(now, &a);
+    CHECK(own_officials(now) && own_read(now, &a) && !strcmp(a.pin, "333444"));
+    own_forget(now);
+    CHECK(!own_read(now, &a) && !a.pin[0]);
+    own_officials("");
+    CHECK(!own_official(now) && setting_is("seat_official", ""));
 }
 
 static void test_ui_online(const char *seat_url) {
@@ -2575,7 +2607,7 @@ static void test_ui_online(const char *seat_url) {
     ui_toast_holds(&g_ui_fake, 1);
     fake_friends(seat_url, "Rafa", "FoxMcCloud", "none");
     fake_friends(seat_url, "Rafa", "FoxMcCloud", "request");
-    CHECK(page_until("sfmp.friends", "Wants to be your friend") && said_until("Rafa sent you a friend request|sfmp.friends"));
+    CHECK(page_until("sfmp.friends", "Rafa\nWants to be your friend") && said_until("Rafa sent you a friend request|sfmp.friends"));   // (not Luz's, which goes a moment later)
     g_press = "r:Rafa"; g_press_action = 1;
     page_build("sfmp.friends", 0);
     CHECK(page_until("sfmp.friends", "Rafa's request declined."));
@@ -2749,6 +2781,10 @@ static void test_prof(void) {
 //   host     is on the server; Bob gets an invitation of Infinity's, and one of the game's once Bob plays there too
 //   guest    has no server yet: declines the first invitation, then joins Ann where Ann plays
 //   fresh    has no server yet, and Infinity lists some: gets the official one that answers
+//   later    has no server yet, and there is no list for a while
+//   old      plays on an address of the server that is in no list: it answers, and stays
+//   moved    has a server that is in no list and doesn't answer: gets the official one
+//   typed, given   the same, but the player typed it, or Infinity's Launcher wrote it: it stays
 //   banned, nobody   can't play with Infinity, and is told why
 //   refused  is signed in, and this server doesn't let them in
 //   wrong    has a wrong PIN on a server with accounts of its own
@@ -2769,7 +2805,12 @@ static int online(const char *dir, const char *role, const char *server) {
     set("update", "off");
     set("discord_shown", "1");
     mode_env("online");
-    if (!guest && !fresh && strcmp(role, "unreadable")) set("seat", server);
+    const char *left = "http://left.localhost:9";    // no list names it, and nobody answers there
+    const int old = !strcmp(role, "old"), later = !strcmp(role, "later"), moved = !strcmp(role, "moved"), typed = !strcmp(role, "typed"), given = !strcmp(role, "given");
+    if (moved || typed || given) set("seat", left);
+    else if (old) set("seat", "http://127.0.0.1:27470");
+    else if (!guest && !fresh && !later && strcmp(role, "unreadable")) set("seat", server);
+    if (typed) set("seat_typed", left);
     if (!strcmp(role, "wrong")) {
         set("pin_name", "Luz");
         set("pin", "999999");
@@ -2843,6 +2884,33 @@ static int online(const char *dir, const char *role, const char *server) {
         CHECK(ui_until("account", "Seated: online play is ready"));
         CHECK(setting_is("seat", server) && setting_is("pin", ""));
         CHECK(ui_until("account", "Down, and official") && ui_until("account", "test, 1/50, "));
+        CHECK(own_official(server) && !own_setting("seat_typed", NULL, base, sizeof base));
+    } else if (later) {
+        CHECK(ui_until("account", "There is no server to play on yet, because the server list can't be read."));
+        CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NONE && seat_ticket_wait(1000) == 0);
+        snprintf(data, sizeof data, "%s/test/official", getenv("INFINITY_BEHOLDER"));
+        CHECK(plat_http("POST", data, NULL, "{}", why, sizeof why, 5000).status == 200);
+        for (int i = 0; i < 450 && !setting_is("seat", server); i++) plat_sleep_ms(100);   // no page is open: by itself
+        CHECK(setting_is("seat", server) && seat_until(SEAT_SEATED));
+    } else if (old) {
+        CHECK(ui_until("account", "Seated: online play is ready"));
+        for (int i = 0; i < 25; i++) ui_build("account", 0), plat_sleep_ms(1000);
+        CHECK(setting_is("seat", "http://127.0.0.1:27470") && !noticed("you play on") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_SEATED);
+    } else if (moved) {
+        CHECK(ui_until("account", "The server doesn't answer."));
+        for (int i = 0; i < 600 && !setting_is("seat", server); i++) plat_sleep_ms(100);
+        CHECK(setting_is("seat", server) && seat_until(SEAT_SEATED));
+        snprintf(data, sizeof data, "%s doesn't answer and isn't in the server list any more. You play on test (%s) now.", left, server);
+        CHECK(noticed(data) == 1);
+    } else if (typed || given) {
+        plat_sleep_ms(45000);
+        CHECK(setting_is("seat", left) && !noticed("server list any more") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+        if (typed) {                                     // and one that is chosen on the page counts as chosen, not typed
+            net_choose(server, 0);
+            CHECK(setting_until("seat", server) && setting_until("seat_typed", ""));
+            net_choose("http://127.0.0.1:27470/", 1);
+            CHECK(setting_until("seat", "http://127.0.0.1:27470") && setting_until("seat_typed", "http://127.0.0.1:27470"));
+        }
     } else if (!strcmp(role, "banned")) {
         CHECK(seat_ticket_wait(20000) == 0);
         CHECK(ui_until("account", "banned"));            // Infinity itself says it: no server is asked
@@ -2990,7 +3058,7 @@ int main(int argc, char **argv) {
     test_welcome();
     test_avatar();
     test_held_sign_in();
-    test_retired_server();
+    test_saved_server();
     test_accounts();
     test_ui_online(seat_url[0] ? seat_url : NULL);
     test_seat();

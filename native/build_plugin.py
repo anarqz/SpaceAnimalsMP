@@ -60,12 +60,8 @@ ENV = "SFMP"
 JOBS = 4   # cargo's
 # SpaceAnimalsMP's names in the mod core (npln/mod-core/src/product.h) and in Infinity's parts (infinity_product.h)
 SDK_NAMES = parts.defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV)
-PRODUCT = modcore.product_defines(id=MOD_ID, game=GAME_ID,
-                                  # the official server, on infinitymp.dev since 0.3.5
-                                  default_server="https://spaceanimalsmp.infinitymp.dev",
-                                  # its old addresses, the oldest first (whose key its kept profiles stay under): the
-                                  # plain address of 2026-12-10 and its anarqz.dev name of 2026-12-16 (both still answer)
-                                  retired_server="http://216.238.102.237:7001,https://spaceanimalsmp.anarqz.dev")
+# No server: which there are, and which are official, is Beholder's list to say (package() looks for addresses)
+PRODUCT = modcore.product_defines(id=MOD_ID, game=GAME_ID)
 PRODUCT += [*SDK_NAMES, f'-DSFMP_APP_ID="{APP_ID}"']
 SOURCES = ["plugin.c", "config.c", "folder.c", "log.c", "clean.c", "prof.c", "hostmap.c", "nettrace.c", "online.c", "netsock.c", "sdkcrypto.c", "fiber.c", "features.c",
            "autopilot.c", "net.c", "own.c", "seat.c", "friends.c", "friendnews.c", "invite.c", "invite_ui.c", "chat.c", "ui.c", "ui_account.c", "ui_online.c", "ui_friends.c", "ui_avatar.c", "ui_welcome.c", "stbi.c", "i18n.c", "core_host.c"]
@@ -77,6 +73,10 @@ INCLUDE = ["-I", str(SRC), "-I", str(modcore.SRC), "-I", str(SDK / "include"), "
 HOME = pathlib.Path.home()
 NO_FOLDERS = [f"-ffile-prefix-map={HOME}=~", f"-ffile-prefix-map={ROOT}={MOD_ID}"]
 A_USERS_FOLDER = re.compile(rb"(?i)[a-z]:[\\/]{1,2}users[\\/]{1,2}[\w.~-]+[\\/]|/(?:home|users)/[\w.-]+/")
+# Nor a game server's address: of Infinity's own names only Identity's and Beholder's, and no raw address
+INFINITY_NAMES = re.compile(rb"(?i)([a-z0-9-]+(?:\.[a-z0-9-]+)*)\.(?:infinitymp|anarqz)\.dev")
+NAMES_TO_HAVE = (b"id", b"beholder")
+RAW_ADDRESS = re.compile(rb"(?i)https?://(?!127\.|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}|(?<![\d.])(?!127\.|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}(?!\d)")
 # Infinity's library: Rust's target, and the file in the mod's folder. Not in plugin/: the runtime loads what is there
 LIBRARY = {"windows": ("x86_64-pc-windows-msvc", "infinity.dll"), "linux": ("x86_64-unknown-linux-gnu.2.31", "libinfinity.so")}
 
@@ -389,6 +389,17 @@ def stage():
     return mod
 
 
+def server_address(data):
+    """The first address of a game server in a file that players get, or None. Also as Windows has text, two bytes a letter."""
+    for text in (data, data[::2], data[1::2]):
+        for found in INFINITY_NAMES.finditer(text):
+            if found[1].lower() not in NAMES_TO_HAVE:
+                return found[0].decode()
+        if raw := RAW_ADDRESS.search(text):
+            return raw[0].decode()
+    return None
+
+
 def package(mod):
     """starfoxmp-mod-<version>.zip: the mod's folder under starfoxmp/, each file with a Unix mode (the updater on Linux
     keeps it: its program and its script can be run)."""
@@ -396,6 +407,9 @@ def package(mod):
         found = f.is_file() and A_USERS_FOLDER.search(f.read_bytes())
         if found:
             sys.exit(f"{f.relative_to(mod)} names a folder of this computer ({found[0].decode(errors='replace')}): no package")
+        found = f.is_file() and server_address(f.read_bytes())
+        if found:
+            sys.exit(f"{f.relative_to(mod)} has a game server's address in it ({found}), which only Beholder's list may say: no package")
     zpath = BUILD / f"{MOD_ID}-mod-{version()}.zip"
     runs = {f"{MOD_ID}-updater", f"{MOD_ID}-updater.sh"}
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
@@ -436,7 +450,18 @@ def check_reports(folder, data):
     print(f"bug reports: OK ({len(reports)}, {sorted(inside[0])})", flush=True)
 
 
+def check_addresses():
+    """What server_address finds, and what it leaves."""
+    for bad in ("https://play.infinitymp.dev", "a.b.ANARQZ.dev:7000", "http://203.0.113.5/x", "203.0.113.5:7001"):
+        for data in (bad.encode(), f"\0{bad}\0".encode("utf-16-le"), b"x" + bad.encode("utf-16-le")):
+            assert server_address(data), (bad, data)
+    for good in ("https://id.infinitymp.dev https://beholder.infinitymp.dev https://id.anarqz.dev", "https://infinitymp.dev/x", "http://127.0.0.1:7999",
+                 "0.0.0.0:0", "version 1.2.3.4", "https://github.com/anarqz/SpaceAnimalsMP"):
+        assert not server_address(good.encode()), good
+
+
 def test(zig, online=True):
+    check_addresses()
     catalogs = check_catalogs()
     print(f"catalogs: OK ({len(catalogs)} languages, {len(source_texts()[0])} keys)", flush=True)
     BUILD.mkdir(exist_ok=True)

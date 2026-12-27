@@ -177,6 +177,7 @@ int seat_apply(void);
 int seat_gamertag(char *out, size_t cap);   // 1 and the player's gamertag, seated or not
 enum { SEAT_NONE, SEAT_WAITING, SEAT_SEATED, SEAT_REFUSED, SEAT_NO_PLAYER };   // NO_PLAYER: nobody is signed in for it
 enum { SEAT_KIND_UNKNOWN, SEAT_KIND_INFINITY, SEAT_KIND_OWN };   // whose accounts the server takes
+int seat_silent(void);             // 1: the server didn't answer twice in a row, and the game isn't online yet
 int seat_kind(void);
 int seat_status(char *base, size_t bcap, char *name, size_t ncap, char *why, size_t wcap);   // SEAT_*, with the server, the gamertag, the refusal
 int seat_session(char *base, size_t bcap, char *id, size_t icap, char *key, size_t kcap);   // 1 while seated: the session (invite.c)

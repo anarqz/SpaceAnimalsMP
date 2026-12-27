@@ -86,7 +86,8 @@ static int g_nservers, g_list_failed;
 static uint64_t g_listed_at;               // when the list came, 0 never
 static char g_follow[256];                 // a friend's server, while the list is asked about it, until
 static uint64_t g_follow_until;
-static atomic_int g_measuring;
+static char g_given[256];                  // the server that Infinity's Launcher wrote into the settings for this start
+static atomic_int g_measuring, g_none_answers;
 
 int net_note(char *text, size_t cap) {
     plat_lock(&g_lock);
@@ -203,7 +204,10 @@ void net_look(void) {
     net_release();
 }
 
+int net_none_answers(void) { return atomic_load(&g_none_answers); }
+
 static void choose_first(void *address);
+static void choose_instead(void *address);
 
 // 1 while nobody has chosen where to play: no server in the settings, and none of the developer's.
 static int no_server_yet(void) {
@@ -211,7 +215,29 @@ static int no_server_yet(void) {
     return !g_cfg.server_set && !g_cfg.ticket[0] && !own_setting("seat", "SFMP_SEAT", seat, sizeof seat);
 }
 
-// How far the servers are; and a player who has none yet gets the nearest official one.
+static int listed(const char *address) {   // g_lock held
+    for (int i = 0; i < g_nservers; i++)
+        if (!strcmp(g_servers[i].address, address)) return 1;
+    return 0;
+}
+
+// 1 when the server in use doesn't answer, and it is not one that has to stay: the developer's, the one Infinity's Launcher
+// wrote, or the one the player typed. Whether it is in the list is another question: gone() asks both.
+static int silent(char *base, size_t cap) {
+    char v[256], typed[256];
+    if (g_cfg.server_set || own_setting(NULL, "SFMP_SEAT", v, sizeof v) || !seat_silent()) return 0;
+    if (!own_setting("seat", NULL, v, sizeof v) || !seatapi_base(v, base, cap) || !strcmp(base, g_given)) return 0;
+    return !(own_setting("seat_typed", NULL, v, sizeof v) && seatapi_base(v, typed, sizeof typed) && !strcmp(typed, base));
+}
+static int gone(char *base, size_t cap) {
+    if (!silent(base, cap)) return 0;
+    plat_lock(&g_lock);
+    const int r = g_listed_at && !g_list_failed && plat_ms() - g_listed_at < 60000 && !listed(base);
+    plat_unlock(&g_lock);
+    return r;
+}
+
+// How far the servers are; and a player who has none yet, or whose server is gone, gets the nearest official one.
 static void measure(void *arg) {
     (void)arg;
     static NetServer s[NET_SERVERS];
@@ -229,14 +255,15 @@ static void measure(void *arg) {
         qsort(g_servers, (size_t)g_nservers, sizeof g_servers[0], nearer);
         plat_unlock(&g_lock);
     }
-    if (no_server_yet() && !atomic_load(&g_stop)) {
+    char old[256];
+    const int none = no_server_yet();
+    if ((none || gone(old, sizeof old)) && !atomic_load(&g_stop)) {
         const char *best = NULL;
         n = net_servers(s, NET_SERVERS, NULL);
         for (int i = 0; i < n && !best; i++)
             if (s[i].official && s[i].ms >= 0) best = s[i].address;   // one that answers
-        // The list can't be read: Infinity's players still find the official server. On another network it is not theirs.
-        if (!best && !plat_getenv("INFINITY_BEHOLDER", NULL, 0) && !plat_getenv("INFINITY_IDENTITY", NULL, 0)) best = SEATAPI_DEFAULT_SERVER;
-        if (best && best[0]) net_post_text(choose_first, best);
+        if (best) net_post_text(none ? choose_first : choose_instead, best);
+        atomic_store(&g_none_answers, !best);
     }
     atomic_store(&g_measuring, 0);
     ui_invalidate();
@@ -255,12 +282,6 @@ static void not_followed(const char *key, const char *en, const char *server) {
     }
     sfmp_trf(NULL, text, sizeof text, key, en, "server", server, NULL);
     friends_note(text);
-}
-
-static int listed(const char *address) {   // g_lock held
-    for (int i = 0; i < g_nservers; i++)
-        if (!strcmp(g_servers[i].address, address)) return 1;
-    return 0;
 }
 
 // The list came (failed: it can't be read), or no answer did.
@@ -302,6 +323,22 @@ static void follow(Infinity *inf, const char *address) {
     else infinity_browse(inf);   // on_listings goes on
 }
 
+// The list's official servers are remembered (own.h). A list without any forgets none: the server may be starting again.
+static void remember_officials(const NetServer *s, int n) {
+    char list[OWN_OFFICIALS_MAX] = "";
+    size_t len = 0;
+    for (int i = 0; i < n; i++) {
+        const size_t more = strlen(s[i].address) + (len != 0);
+        if (!s[i].official || strchr(s[i].address, ',') || len + more >= sizeof list) continue;
+        len += (size_t)snprintf(list + len, sizeof list - len, "%s%s", len ? "," : "", s[i].address);
+    }
+    if (!len) {
+        for (int i = 0; i < n && !len; i++) len = own_official(s[i].address);   // but not one that is none any more
+        if (!len) return;
+    }
+    if (own_officials(list)) net_apply();   // an account that is kept for the server in use may be found now
+}
+
 static void on_listings(Infinity *inf, const InfinityEvent *e) {
     static InfinityListing all[NET_SERVERS];
     memset(all, 0, sizeof all);
@@ -329,9 +366,11 @@ static void on_listings(Infinity *inf, const InfinityEvent *e) {
         g_listed_at = plat_ms();
     }
     plat_unlock(&g_lock);
+    if (!e->error) remember_officials(fresh, k);
     follow_go_on(1, e->error != 0);
     if (e->error) sfmp_log("infinity: the server list can't be read: %s", e->text);
-    if ((k || no_server_yet()) && !atomic_exchange(&g_measuring, 1) && !plat_thread_start(measure, NULL)) atomic_store(&g_measuring, 0);
+    if (!e->error && !k) atomic_store(&g_none_answers, 1);
+    if (k && !atomic_exchange(&g_measuring, 1) && !plat_thread_start(measure, NULL)) atomic_store(&g_measuring, 0);
 }
 
 // What came of it: on the Account page, and where the player followed a friend from.
@@ -342,8 +381,10 @@ static void chosen(int followed, const char *text) {
     else if (g_api->notice) g_api->notice(text, 10);
 }
 
-static void choose(const char *address, int followed) {
+enum { CHOSEN, TYPED, FOLLOWED, INSTEAD };   // on the page; typed there; to a friend; for one that is gone
+static void choose(const char *address, int how) {
     char base[256], seat[256], before[256] = "";
+    const int followed = how == FOLLOWED;
     SeatApiStatus st;
     memset(&st, 0, sizeof st);
     if (!seatapi_base(address, base, sizeof base)) {
@@ -361,6 +402,9 @@ static void choose(const char *address, int followed) {
     net_note_set(NULL);
     if (own_setting("seat", "SFMP_SEAT", seat, sizeof seat)) seatapi_base(seat, before, sizeof before);
     own_select(base, st.identity);
+    if (own_setting("seat_typed", NULL, seat, sizeof seat) ? how != TYPED || strcmp(seat, base) : how == TYPED)
+        own_setting_set("seat_typed", how == TYPED ? base : NULL);
+    atomic_store(&g_none_answers, 0);
     sfmp_log("server: %s (%s) is chosen", base, st.name);
     char here[256];
     if (seat_status(here, sizeof here, NULL, 0, NULL, 0) == SEAT_SEATED && !strcmp(here, base))
@@ -368,28 +412,44 @@ static void choose(const char *address, int followed) {
     if (seat_apply() < 0)
         sfmp_notice(10, K("sfmp.server.next_start", "SpaceAnimalsMP: you are online already. The next start of the game uses {server}."),
                      "server", st.name[0] ? st.name : base, NULL);
-    else if (followed && strcmp(before, base)) {
+    else if ((followed || how == INSTEAD) && strcmp(before, base)) {
         char named[340];
         snprintf(named, sizeof named, "%s%s%s%s", st.name, st.name[0] ? " (" : "", base, st.name[0] ? ")" : "");
-        sfmp_notice(10, K("sfmp.server.now", "SpaceAnimalsMP: you play on {server} now."), "server", named, NULL);
+        if (how == INSTEAD)
+            sfmp_notice(15, K("sfmp.server.moved", "SpaceAnimalsMP: {old} doesn't answer and isn't in the server list any more. You play on {server} now."),
+                        "old", before, "server", named, NULL);
+        else
+            sfmp_notice(10, K("sfmp.server.now", "SpaceAnimalsMP: you play on {server} now."), "server", named, NULL);
     }
     ui_invalidate();
 }
 
 static void choose_job(void *address) {
-    choose(address, 0);
+    choose(address, CHOSEN);
+    free(address);
+}
+static void typed_job(void *address) {
+    choose(address, TYPED);
     free(address);
 }
 static void follow_job(void *address) {
-    choose(address, 1);
+    choose(address, FOLLOWED);
     free(address);
 }
 static void choose_first(void *address) {
-    if (no_server_yet()) choose(address, 0);   // else the player was quicker
+    if (no_server_yet()) choose(address, CHOSEN);   // else the player was quicker
+    free(address);
+}
+static void choose_instead(void *address) {
+    char old[256];
+    if (gone(old, sizeof old)) {   // still
+        sfmp_log("server: %s doesn't answer and isn't in the server list", old);
+        choose(address, INSTEAD);
+    }
     free(address);
 }
 
-void net_choose(const char *address) { net_post_text(choose_job, address); }
+void net_choose(const char *address, int typed) { net_post_text(typed ? typed_job : choose_job, address); }
 
 // ---- what Infinity tells
 static void apply_job(void *arg) {
@@ -460,7 +520,8 @@ static void on_event(Infinity *inf, const InfinityEvent *e) {
 
 static void events(void *arg) {
     Infinity *inf = arg;
-    uint64_t from = plat_ms(), again = from + 30000;
+    uint64_t from = plat_ms(), again = from + 15000, looked = 0;
+    char old[256];
     while (!atomic_load(&g_stop)) {
         if (!atomic_load(&g_known) && plat_ms() - from > 2000) {   // nothing to tell: nobody is signed in
             atomic_store(&g_known, 1);
@@ -468,7 +529,11 @@ static void events(void *arg) {
         }
         if (plat_ms() >= again) {   // still no server to play on: the list may be there now
             if (no_server_yet()) infinity_browse(inf);
-            again = plat_ms() + 30000;
+            again = plat_ms() + 15000;
+        }
+        if ((!looked || plat_ms() - looked > 15000) && silent(old, sizeof old)) {   // is it in the list, and which others are?
+            infinity_browse(inf);
+            looked = plat_ms();
         }
         follow_go_on(0, 0);
         InfinityEvent e = {.size = sizeof e};
@@ -486,7 +551,12 @@ void net_start(void) {
     atomic_store(&g_known, 0);
     g_njobs = 0, g_nservers = 0, g_list_failed = 0, g_listed_at = 0;
     g_follow[0] = 0, g_unreadable[0] = 0;
+    atomic_store(&g_none_answers, 0);
     net_note_set(NULL);
+    // What Infinity's Launcher wrote is where the player goes: it is asked for the server on its own pages
+    char seat[256], by[8];
+    g_given[0] = 0;
+    if (plat_getenv("INFINITY_LAUNCHER", by, sizeof by) && by[0] && own_setting("seat", NULL, seat, sizeof seat)) seatapi_base(seat, g_given, sizeof g_given);
     if (!g_jobs_there) g_jobs_there = plat_event_new(0);
     atomic_store(&g_working, 1);
     if (!g_jobs_there || !plat_thread_start(worker, NULL)) {
@@ -504,7 +574,6 @@ void net_start(void) {
     if (!infinity_load(g_library, plat_dl_sym)) {
         sfmp_log("infinity: %s is missing or too old (%lu): no Infinity account, friends or server list", path, plat_last_error());
         atomic_store(&g_missing, 1);
-        if (!atomic_exchange(&g_measuring, 1) && !plat_thread_start(measure, NULL)) atomic_store(&g_measuring, 0);
         return;
     }
     // The game's own key: with the mod's data. A second copy of the game on this computer is another player's.

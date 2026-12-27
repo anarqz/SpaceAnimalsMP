@@ -7,7 +7,8 @@
 // online.c presents as the account's id token. So the lobby knows the player by name: its user id comes from the gamertag,
 // and the game's friends list (SubscribeFriendUsers) is the gamertag's friends. The seat is given back at exit.
 //
-// Settings: seat / SFMP_SEAT, the seat server ("https://host"). None: net.c takes the nearest official one. And for a server
+// Settings: seat / SFMP_SEAT, the seat server ("https://host"). None: net.c takes the nearest official one of the server list;
+// seat_typed: the one the player typed, which net.c never puts another in the place of. And for a server
 // with accounts of its own, what own.c keeps; SFMP_PIN_NAME, SFMP_PIN and SFMP_CONSENT18 in the dev loop. friend_add /
 // SFMP_FRIEND_ADD: gamertags to befriend, comma-separated (friends.c).
 //
@@ -37,6 +38,7 @@ static atomic_int g_taken;                 // the game has begun to go online: t
 static atomic_int g_kind;                  // SEAT_KIND_*
 static char g_why[256];                    // why the server, or Infinity, said no, or why there is no seat yet
 static atomic_int g_running;               // the seat's thread is at work
+static atomic_int g_silent;                // how often in a row the server didn't answer when it was asked for a seat
 static atomic_int g_renew;                 // the player's friends changed: the server is to read them again
 static char g_session_id[80];
 static char g_session_key[160];
@@ -144,6 +146,8 @@ static int look_at_server(void) {
     memset(&st, 0, sizeof st);
     SeatApiResult r = seatapi_status(g_base, &st);
     int ok = r.status == 200;
+    if (ok) atomic_store(&g_silent, 0);
+    else if (r.status != 429) atomic_fetch_add(&g_silent, 1);   // (429: it is there, and asked too often)
     if (!ok) sfmp_log("seat: GET /seat/v1/status failed (%d %s)", r.status, r.code);
     if (ok && atomic_load(&g_state) != SEAT_SEATED) {
         ok = online_set_ca(st.lobby_ca);
@@ -371,6 +375,7 @@ static int start_locked(void) {
         return 0;
     }
     atomic_store(&g_kind, SEAT_KIND_UNKNOWN);
+    atomic_store(&g_silent, 0);
     set_state(SEAT_WAITING);
     seatapi_set_mod_version(SFMP_VERSION);
     atomic_store(&g_running, 1);
@@ -482,6 +487,7 @@ int seat_gamertag(char *out, size_t cap) {
 }
 
 int seat_kind(void) { return atomic_load(&g_kind); }
+int seat_silent(void) { return !atomic_load(&g_taken) && atomic_load(&g_silent) >= 2; }
 
 int seat_status(char *base, size_t bcap, char *name, size_t ncap, char *why, size_t wcap) {
     plat_lock(&g_id_lock);

@@ -62,17 +62,21 @@ class Lists(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         if self.path == "/test/listed":   # the server is in the list from now on, as a community server
             self.server.items = [("Down", False, "http://gone.localhost:9"), ("test", False, SEAT)]
+        if self.path == "/test/official":   # there is a list from now on, and the server is an official one of it
+            self.server.items = [("test", True, SEAT)]
         self.answer(body)
 
     do_PUT = do_POST
     do_DELETE = do_GET
 
     def answer(self, body):
-        if self.path.split("?")[0].endswith("/listings"):
+        if self.path.split("?")[0].endswith("/listings") and self.server.items is None:
+            status, said = 503, b"{}"
+        elif self.path.split("?")[0].endswith("/listings"):
             status, said = 200, json.dumps({"kind": "server", "items": [
                 {"id": f"S{n}", "name": name, "region": "test", "version": "1", "players": n, "capacity": 50, "endpoint": endpoint,
                  "official": official, "meta": {}} for n, (name, official, endpoint) in enumerate(self.server.items)]}).encode()
-        elif self.path == "/test/listed":
+        elif self.path.startswith("/test/"):
             status, said = 200, b"{}"
         else:
             headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
@@ -173,6 +177,8 @@ def run(player_exe, library, server_exe, dev_exe, updater):
 
         lists = listing(("Down, and official", True, "http://gone.localhost:9"), ("Alive", True, SEAT))
         unlisted = listing(("Down", False, "http://gone.localhost:9"))
+        broken = listing()
+        broken.items = None
         releases = fake_release.serve(release(tmp, "99.0.0"))
         try:
             network = start("network", [dev_exe, "servers", GAME], stdin=subprocess.PIPE)
@@ -193,6 +199,8 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 toml = toml.replace(port, "2" + port)
             toml = toml.replace("[lobby]\n", "[lobby]\nnpln_port = 28905\ngamesync_port = 28906\nnat_port = 20025\n")
             assert "beholder_url" not in toml, "it would announce itself"
+            assert toml.count("[identity]\n") == 1
+            toml = toml.replace("[identity]\n", '[identity]\nalso_accept = ["http://127.0.0.1:27470"]\n')   # an address it had before
             (data / "test.toml").write_text(toml, encoding="utf-8")
             seat = start("seat", [server_exe, "seat", "test.toml"], cwd=data)
             lobby = start("lobby", [server_exe, "lobby", "test.toml"], cwd=data)
@@ -215,16 +223,17 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 folder.mkdir()
                 shutil.copy2(library, folder / library.name)
                 me = [player_exe, "online", folder, role, own_at if role == "wrong" else SEAT]
-                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable"):
+                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given"):
                     return start(role, [dev_exe, "play", player, *me])
                 accounts = tmp / "infinity-dev" / player.lower()
                 if role == "unreadable":
                     accounts = tmp / "unreadable"
                     accounts.mkdir()
                     (accounts / "accounts.dat").write_bytes(b"not an account file")
-                more = {"INFINITY_PLAY": "http://elsewhere.localhost:9"} if role == "stale" else {}
+                more = {"INFINITY_PLAY": "http://elsewhere.localhost:9"} if role == "stale" else {"INFINITY_LAUNCHER": "1"} if role == "given" else {}
+                beholder = {"guest": unlisted, "later": broken}.get(role, lists)
                 return start(role, me, env=dict(env, INFINITY_IDENTITY="http://127.0.0.1:7461", INFINITY_RECORDS="http://127.0.0.1:7464",
-                             INFINITY_BEHOLDER=f"http://127.0.0.1:{(unlisted if role == 'guest' else lists).server_port}",
+                             INFINITY_BEHOLDER=f"http://127.0.0.1:{beholder.server_port}",
                              INFINITY_ACCOUNTS_DIR=str(accounts), **more))
 
             def in_a_folder():
@@ -245,7 +254,9 @@ def run(player_exe, library, server_exe, dev_exe, updater):
 
             wrong = []
             for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh"), ("Ann", "stale")],
-                             [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable")], [("Bob", "refused")], [("Ann", "unreachable")]):
+                             [("Ann", "later"), ("Bob", "old"), ("Dan", "moved")],
+                             [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable"), ("Ann", "typed"), ("Bob", "given")],
+                             [("Bob", "refused")], [("Ann", "unreachable")]):
                 if ("Ann", "unreachable") in together:
                     network.kill()
                     network.wait()
@@ -273,7 +284,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 if p.poll() is not None:
                     wrong.append(name)
             said = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in logs.glob("*.log")}
-            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "unreachable", "unreadable", "folder"):
+            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "unreachable", "unreadable", "folder"):
                 print("".join(line + "\n" for line in said[role].splitlines() if line.startswith(role + ": ")), end="")
             ids = [re.search(r"id ([0-9a-f]{16})", said[r]) for r in ("host", "guest")]
             # the first 8 bytes without the top bit, as online.c has had them since 0.1.0
@@ -287,7 +298,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 print(f"---- {f.parent.name}/{f.name}\n{f.read_text(encoding='utf-8', errors='replace')[-6000:]}")
             raise
         finally:
-            for s in (lists, unlisted, releases):
+            for s in (lists, unlisted, broken, releases):
                 s.shutdown()
                 s.server_close()
             for p in reversed(started):

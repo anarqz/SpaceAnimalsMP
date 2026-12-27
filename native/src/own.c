@@ -41,16 +41,38 @@ static int same(const char *a, const char *b) {
     return *a == *b;
 }
 
-static void slot_key(const char *origin, const char *field, char *out, size_t cap) {
-    char official[300], first[300];
-    // the official server's kept account stays under its first address, where 0.3.x has it
-    if (seatapi_base(SEATAPI_DEFAULT_SERVER, official, sizeof official) && !strcmp(origin, official)) {
-        seatapi_retired_first(first, sizeof first);
-        if (first[0]) origin = first;
-    }
-    uint64_t h = 1469598103934665603ull;   // FNV-1a, as 0.3.x
+// Up to 0.4.0 the official server's account is under the key of the first address that server had, whatever it is now. Which
+// server that is, only the server list says: the last official ones it named are in the settings (own_officials). So a
+// server that got another name keeps its account, here and for a player who goes back to 0.4.0.
+#define OFFICIAL_SLOT 0xb707213be6a388caull
+#define OFFICIALS "seat_official"
+static int in_officials(const char *origin) {
+    char list[OWN_OFFICIALS_MAX];
+    const size_t n = strlen(origin);
+    own_setting(OFFICIALS, NULL, list, sizeof list);
+    for (const char *p = list; *p; p += strspn(p, ","))
+        if (strcspn(p, ",") == n && !strncmp(p, origin, n)) return 1;
+        else p += strcspn(p, ",");
+    return 0;
+}
+static uint64_t key_of(const char *origin) {   // FNV-1a, as 0.3.x
+    uint64_t h = 1469598103934665603ull;
     for (const char *p = origin; *p; p++) h = (h ^ (uint64_t)(unsigned char)tolower((unsigned char)*p)) * 1099511628211ull;
-    snprintf(out, cap, "acct.%016llx.%s", (unsigned long long)h, field);
+    return h;
+}
+// Is that slot this server's? It is an official one, and the slot isn't another official one's.
+static int has_official_slot(const char *origin) {
+    char key[48], whose[300];
+    if (!in_officials(origin)) return 0;
+    snprintf(key, sizeof key, "acct.%016llx.server", (unsigned long long)OFFICIAL_SLOT);
+    return !own_setting(key, NULL, whose, sizeof whose) || !strcmp(whose, origin) || !in_officials(whose);
+}
+
+static void field_key(uint64_t slot, const char *field, char *out, size_t cap) {
+    snprintf(out, cap, "acct.%016llx.%s", (unsigned long long)slot, field);
+}
+static void slot_key(const char *origin, const char *field, char *out, size_t cap) {
+    field_key(has_official_slot(origin) ? OFFICIAL_SLOT : key_of(origin), field, out, cap);
 }
 static void slot_get(const char *origin, const char *field, char *out, size_t cap) {
     char key[48];
@@ -63,18 +85,29 @@ static void slot_put(const char *origin, const char *field, const char *value) {
     own_setting_set(key, value);
 }
 
-static int slot_read(const char *origin, OwnAccount *a) {
-    char consent[8];
+static int read_slot(uint64_t slot, OwnAccount *a) {
+    char key[48], consent[8];
     memset(a, 0, sizeof *a);
-    slot_get(origin, "name", a->name, sizeof a->name);
-    slot_get(origin, "pin", a->pin, sizeof a->pin);
-    slot_get(origin, "consent", consent, sizeof consent);
+    field_key(slot, "name", key, sizeof key), own_setting(key, NULL, a->name, sizeof a->name);
+    field_key(slot, "pin", key, sizeof key), own_setting(key, NULL, a->pin, sizeof a->pin);
+    field_key(slot, "consent", key, sizeof key), own_setting(key, NULL, consent, sizeof consent);
     a->consent = !strcmp(consent, "1");
     if (!seatapi_name_ok(a->name)) memset(a, 0, sizeof *a);
     if (!seatapi_pin_ok(a->pin)) a->pin[0] = 0;
     return a->name[0] != 0;
 }
+static int slot_read(const char *origin, OwnAccount *a) {
+    if (has_official_slot(origin) && read_slot(OFFICIAL_SLOT, a)) return 1;
+    return read_slot(key_of(origin), a);   // (an official one's from before it was known as that)
+}
 // acct.list = "key,key,...": the settings can't be listed.
+static int in_list(const char *origin) {
+    char list[300], own[20], official[20];
+    own_setting("acct.list", NULL, list, sizeof list);
+    snprintf(own, sizeof own, "%016llx", (unsigned long long)key_of(origin));
+    snprintf(official, sizeof official, "%016llx", (unsigned long long)OFFICIAL_SLOT);
+    return strstr(list, own) || (has_official_slot(origin) && strstr(list, official));
+}
 static void list_set(const char *origin, int on) {
     enum { MOST = 16 };
     char key[48], list[MOST * 17 + 1], next[sizeof list] = "";
@@ -103,6 +136,15 @@ static void slot_write(const char *origin, int identity, const OwnAccount *a) {
     slot_put(origin, "pin", a->pin);
     slot_put(origin, "consent", a->name[0] ? (a->consent ? "1" : "0") : NULL);
     if (a->name[0]) return;
+    if (has_official_slot(origin)) {   // signed out is signed out: slot_read would find the other one
+        static const char *const all[] = {"server", "name", "pin", "consent"};
+        for (int i = 0; i < 4; i++) {
+            char key[48], v[300];
+            field_key(key_of(origin), all[i], key, sizeof key);
+            if (own_setting(key, NULL, v, sizeof v)) own_setting_set(key, NULL);
+            memset(v, 0, sizeof v);
+        }
+    }
     static const char *const more[] = {"discord", "privacy"};   // 0.3.x's
     for (int i = 0; i < 2; i++) {
         char v[80];
@@ -140,6 +182,8 @@ static int kept_read(const char *server, OwnAccount *a) {
         in_use_read(a);
         if (!seatapi_name_ok(a->name)) memset(a, 0, sizeof *a);
         if (!seatapi_pin_ok(a->pin)) a->pin[0] = 0;
+        // Infinity's Launcher wrote the server, and has no account for it: the one that is kept here
+        if (!a->name[0] && in_list(base)) slot_read(base, a);
     } else {
         slot_read(base, a);
     }
@@ -174,21 +218,20 @@ void own_keep(const char *server, const OwnAccount *a) {
     plat_unlock(&g_kept);
 }
 
-void own_migrate(void) {
-    char list[300], v[300], key[48];
-    int moved = 0;
+int own_officials(const char *list) {
+    char was[OWN_OFFICIALS_MAX];
     plat_lock(&g_kept);
-    if (own_setting("seat", NULL, v, sizeof v) && seatapi_retired(v)) own_setting_set("seat", SEATAPI_DEFAULT_SERVER), moved++;
-    own_setting("acct.list", NULL, list, sizeof list);
-    for (char *t = list, *end; t && *t; t = end) {
-        end = strchr(t, ',');
-        if (end) *end++ = 0;
-        if (strlen(t) != 16) continue;
-        snprintf(key, sizeof key, "acct.%s.server", t);
-        if (own_setting(key, NULL, v, sizeof v) && seatapi_retired(v)) own_setting_set(key, SEATAPI_DEFAULT_SERVER), moved++;
-    }
+    own_setting(OFFICIALS, NULL, was, sizeof was);
+    const int news = strcmp(was, list) != 0;
+    if (news) own_setting_set(OFFICIALS, list);
     plat_unlock(&g_kept);
-    if (moved) sfmp_log("settings: the official server moved: %d changed from an old address to %s", moved, SEATAPI_DEFAULT_SERVER);
+    return news;
+}
+int own_official(const char *server) {
+    plat_lock(&g_kept);
+    const int r = in_officials(server);
+    plat_unlock(&g_kept);
+    return r;
 }
 
 void own_forget(const char *server) {
