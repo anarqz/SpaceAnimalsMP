@@ -42,7 +42,7 @@ typedef struct NetServer {
 enum { NET_SERVERS = 60 };
 void net_look(void);                    // a page shows the list: read it again now and then
 int net_servers(NetServer *out, int cap, int *failed);   // official ones first, then the nearest
-void net_choose(const char *address);   // the player wants to play there: looks at the server, then takes it
+void net_choose(const char *address);   // the player named it: looks at the server, then takes it
 void net_apply(void);                   // seat_apply, on the worker
 
 // What the last question to the network or a server came to, for the page that asked. 0: nothing to say.
@@ -98,7 +98,7 @@ typedef struct FriendsView {
     int state, loaded, busy;            // FRIENDS_*; the list is there; an action is on its way
     int infinity;                       // the list is Infinity's
     int note;                           // FRIENDS_NOTE_*: how the last action ended, in note_text
-    char note_text[300], note_name[32];
+    char note_text[480], note_name[32];
     uint32_t acted;                     // goes up with each action that ended
     char name[32];                      // whose list it is
     SeatApiFriends list;
