@@ -98,6 +98,7 @@ static void updates_end(void) {
 }
 
 void features_start(void) {
+    own_start();
     net_start();
     friends_start();
     atomic_store(&g_tell, !is("update", "off"));

@@ -5,9 +5,11 @@
 // Servers that keep name-and-PIN accounts of their own: signing in, the server's privacy policy, and friends there. Such
 // an account is for that one server, and its PIN is never sent to another one.
 //
-// The settings are those of 0.3.x: what is in use as seat, identity, pin_name, pin and consent18; and what is kept for
+// The settings are those of 0.3.x: what is in use as seat, identity, pin_name, pin and consent18, and pin_for, the place
+// those three are for (Infinity's Launcher can write another seat beside them); and what is kept for
 // each place that has accounts (a server, or an Identity service) as acct.<key>.server, .name, .pin, .consent and
-// .discord, with the keys in acct.list.
+// .discord, with the keys in acct.list. acct.<key>.out: the player signed out there, and until somebody
+// signs in there, nothing that is kept is used for that server. acct.<key>.gone: the gamertags that signed out there.
 #include "net.h"
 #include "plat.h"
 #include "seatapi.h"
@@ -60,12 +62,13 @@ static uint64_t key_of(const char *origin) {   // FNV-1a, as 0.3.x
     for (const char *p = origin; *p; p++) h = (h ^ (uint64_t)(unsigned char)tolower((unsigned char)*p)) * 1099511628211ull;
     return h;
 }
-// Is that slot this server's? It is an official one, and the slot isn't another official one's.
+// Is that slot this server's? It says so itself, or the server is an official one and the slot isn't another official one's.
 static int has_official_slot(const char *origin) {
     char key[48], whose[300];
-    if (!in_officials(origin)) return 0;
     snprintf(key, sizeof key, "acct.%016llx.server", (unsigned long long)OFFICIAL_SLOT);
-    return !own_setting(key, NULL, whose, sizeof whose) || !strcmp(whose, origin) || !in_officials(whose);
+    const int there = own_setting(key, NULL, whose, sizeof whose);
+    if (there && !strcmp(whose, origin)) return 1;
+    return in_officials(origin) && !(there && in_officials(whose));
 }
 
 static void field_key(uint64_t slot, const char *field, char *out, size_t cap) {
@@ -96,7 +99,39 @@ static int read_slot(uint64_t slot, OwnAccount *a) {
     if (!seatapi_pin_ok(a->pin)) a->pin[0] = 0;
     return a->name[0] != 0;
 }
+static int signed_out(const char *origin) {
+    char key[48], v[8];
+    field_key(key_of(origin), "out", key, sizeof key);
+    return own_setting(key, NULL, v, sizeof v);
+}
+// "name,name,...", the last one that signed out first. The oldest go when there is no room.
+enum { GONE_MAX = 160 };
+static int is_gone(const char *origin, const char *name) {
+    char key[48], list[GONE_MAX];
+    field_key(key_of(origin), "gone", key, sizeof key);
+    own_setting(key, NULL, list, sizeof list);
+    for (char *t = list, *end; t && *t; t = end) {
+        if ((end = strchr(t, ',')) != NULL) *end++ = 0;
+        if (same(t, name)) return 1;
+    }
+    return 0;
+}
+static void gone_set(const char *origin, const char *name, int on) {
+    char key[48], list[GONE_MAX], next[GONE_MAX] = "";
+    if (!on && !is_gone(origin, name)) return;
+    field_key(key_of(origin), "gone", key, sizeof key);
+    own_setting(key, NULL, list, sizeof list);
+    size_t n = on ? (size_t)snprintf(next, sizeof next, "%s", name) : 0;
+    for (char *t = list, *end; t && *t; t = end) {
+        if ((end = strchr(t, ',')) != NULL) *end++ = 0;
+        if (same(t, name) || n + strlen(t) + 2 > sizeof next) continue;
+        n += (size_t)snprintf(next + n, sizeof next - n, "%s%s", n ? "," : "", t);
+    }
+    own_setting_set(key, next);
+}
 static int slot_read(const char *origin, OwnAccount *a) {
+    memset(a, 0, sizeof *a);
+    if (signed_out(origin)) return 0;
     if (has_official_slot(origin) && read_slot(OFFICIAL_SLOT, a)) return 1;
     return read_slot(key_of(origin), a);   // (an official one's from before it was known as that)
 }
@@ -108,12 +143,10 @@ static int in_list(const char *origin) {
     snprintf(official, sizeof official, "%016llx", (unsigned long long)OFFICIAL_SLOT);
     return strstr(list, own) || (has_official_slot(origin) && strstr(list, official));
 }
-static void list_set(const char *origin, int on) {
+static void list_set(uint64_t slot, int on) {
     enum { MOST = 16 };
-    char key[48], list[MOST * 17 + 1], next[sizeof list] = "";
-    slot_key(origin, "", key, sizeof key);
-    char *mine = key + 5;   // after "acct."
-    mine[16] = 0;
+    char mine[20], list[MOST * 17 + 1], next[sizeof list] = "";
+    snprintf(mine, sizeof mine, "%016llx", (unsigned long long)slot);
     size_t n = 0;
     int count = 0;
     own_setting("acct.list", NULL, list, sizeof list);
@@ -128,28 +161,30 @@ static void list_set(const char *origin, int on) {
     own_setting_set("acct.list", next);
 }
 static void slot_write(const char *origin, int identity, const OwnAccount *a) {
-    char server[300];
-    list_set(origin, a->name[0] != 0);
+    char server[300], key[48];
+    const uint64_t slot = has_official_slot(origin) ? OFFICIAL_SLOT : key_of(origin);
+    list_set(slot, 1);
     snprintf(server, sizeof server, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
-    slot_put(origin, "server", a->name[0] ? server : NULL);
-    slot_put(origin, "name", a->name);
-    slot_put(origin, "pin", a->pin);
-    slot_put(origin, "consent", a->name[0] ? (a->consent ? "1" : "0") : NULL);
-    if (a->name[0]) return;
-    if (has_official_slot(origin)) {   // signed out is signed out: slot_read would find the other one
-        static const char *const all[] = {"server", "name", "pin", "consent"};
-        for (int i = 0; i < 4; i++) {
-            char key[48], v[300];
-            field_key(key_of(origin), all[i], key, sizeof key);
-            if (own_setting(key, NULL, v, sizeof v)) own_setting_set(key, NULL);
-            memset(v, 0, sizeof v);
-        }
-    }
-    static const char *const more[] = {"discord", "privacy"};   // 0.3.x's
-    for (int i = 0; i < 2; i++) {
-        char v[80];
-        slot_get(origin, more[i], v, sizeof v);
-        if (v[0]) slot_put(origin, more[i], NULL);
+    field_key(slot, "server", key, sizeof key), own_setting_set(key, server);
+    field_key(slot, "name", key, sizeof key), own_setting_set(key, a->name);
+    field_key(slot, "pin", key, sizeof key), own_setting_set(key, a->pin);
+    field_key(slot, "consent", key, sizeof key), own_setting_set(key, a->consent ? "1" : "0");
+    if (signed_out(origin)) field_key(key_of(origin), "out", key, sizeof key), own_setting_set(key, NULL);
+    gone_set(origin, a->name, 0);
+}
+// Nothing of that gamertag's stays in the slot. Another one's account does.
+static void slot_erase(uint64_t slot, const char *name) {
+    static const char *const all[] = {"server", "name", "pin", "consent", "discord", "privacy"};   // (privacy: 0.3.x's)
+    OwnAccount a;
+    const int other = read_slot(slot, &a) && !same(a.name, name);
+    memset(&a, 0, sizeof a);
+    if (other) return;
+    list_set(slot, 0);
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
+        char key[48], v[300];
+        field_key(slot, all[i], key, sizeof key);
+        if (own_setting(key, NULL, v, sizeof v)) own_setting_set(key, NULL);
+        memset(v, 0, sizeof v);
     }
 }
 
@@ -167,26 +202,120 @@ static void in_use_read(OwnAccount *a) {
     own_setting("pin", NULL, a->pin, sizeof a->pin);
     a->consent = own_setting("consent18", NULL, v, sizeof v) && !strcmp(v, "1");
 }
-static void in_use_write(const OwnAccount *a) {
+static void in_use_write(const OwnAccount *a, const char *origin, int identity) {
+    char to[300];
+    snprintf(to, sizeof to, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
+    own_setting_set("pin_for", a->name[0] ? to : NULL);
     own_setting_set("pin_name", a->name);
     own_setting_set("pin", a->pin);
     own_setting_set("consent18", a->consent ? "1" : "0");
 }
 
-static int kept_read(const char *server, OwnAccount *a) {
-    char base[256], origin[256], v[8];
+static int in_use_is(const char *base) {   // and has accounts of its own
+    char origin[256];
     int identity;
+    return in_use(origin, sizeof origin, &identity) && !identity && same(origin, base);
+}
+static int slot_has(uint64_t slot, const OwnAccount *a) {
+    OwnAccount kept;
+    const int r = read_slot(slot, &kept) && a->pin[0] && same(kept.name, a->name) && !strcmp(kept.pin, a->pin);
+    memset(&kept, 0, sizeof kept);
+    return r;
+}
+static int in_a_slot(const OwnAccount *a) {
+    char list[300];
+    if (slot_has(OFFICIAL_SLOT, a)) return 1;
+    own_setting("acct.list", NULL, list, sizeof list);
+    for (char *t = list, *end; t && *t; t = end) {
+        if ((end = strchr(t, ',')) != NULL) *end++ = 0;
+        if (strlen(t) == 16 && slot_has(strtoull(t, NULL, 16), a)) return 1;
+    }
+    return 0;
+}
+// Is the account in use this place's? What seat or identity says is not enough: Infinity's Launcher writes those alone, and
+// a PIN goes to no server that it wasn't made for. Every version keeps what it uses in the slot of its place, too: that
+// slot says it. For what is in none, pin_for does; and without that (0.4.0), it is for the server that is in the settings,
+// unless the Launcher started the game and may have put it there.
+static int in_use_for(const char *origin, int identity, const OwnAccount *a) {
+    char to[300], mine[300], by[8];
+    const int device_key = strlen(a->pin) > SEATAPI_PIN_LEN;   // only Infinity's Identity makes those
+    if (device_key && !identity) return 0;
+    if (slot_has(key_of(origin), a) || (!identity && has_official_slot(origin) && slot_has(OFFICIAL_SLOT, a))) return 1;
+    if (in_a_slot(a)) return 0;
+    snprintf(mine, sizeof mine, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
+    if (own_setting("pin_for", NULL, to, sizeof to)) return same(to, mine);
+    return device_key || !plat_getenv("INFINITY_LAUNCHER", by, sizeof by) || !by[0];
+}
+static void account_of(const char *base, OwnAccount *a) {
     memset(a, 0, sizeof *a);
-    if (!seatapi_base(server, base, sizeof base)) return 0;
-    if (in_use(origin, sizeof origin, &identity) && !identity && same(origin, base)) {
+    if (in_use_is(base)) {
         in_use_read(a);
         if (!seatapi_name_ok(a->name)) memset(a, 0, sizeof *a);
         if (!seatapi_pin_ok(a->pin)) a->pin[0] = 0;
-        // Infinity's Launcher wrote the server, and has no account for it: the one that is kept here
-        if (!a->name[0] && in_list(base)) slot_read(base, a);
-    } else {
-        slot_read(base, a);
+        if (a->name[0] && in_use_for(base, 0, a)) return;
+        const int none = !a->name[0];
+        memset(a, 0, sizeof *a);
+        if (none && !in_list(base)) return;
     }
+    slot_read(base, a);
+}
+// Before something else is written over the account in use: it goes into the slot of its place, if it is in none.
+static void in_use_keep(void) {
+    char origin[300], to[300], discord[8];
+    int identity;
+    OwnAccount a, kept;
+    in_use_read(&a);
+    if (a.name[0] && !in_a_slot(&a)) {
+        if (own_setting("pin_for", NULL, to, sizeof to)) {
+            identity = seatapi_is_identity(to);
+            seatapi_untag(to, origin, sizeof origin);
+        } else if (!in_use(origin, sizeof origin, &identity) || !in_use_for(origin, identity, &a)) {
+            origin[0] = 0;
+        }
+        if (origin[0] && !slot_read(origin, &kept)) {
+            slot_write(origin, identity, &a);
+            own_setting("pin_discord", NULL, discord, sizeof discord);
+            slot_put(origin, "discord", discord);
+        }
+    }
+    memset(&a, 0, sizeof a), memset(&kept, 0, sizeof kept);
+}
+// The slot's account for that place becomes the one in use, for an older version to read, or nobody's does.
+static void in_use_take(const char *origin, int identity) {
+    char discord[8];
+    OwnAccount a;
+    slot_read(origin, &a);
+    in_use_write(&a, origin, identity);
+    slot_get(origin, "discord", discord, sizeof discord);
+    own_setting_set("pin_discord", discord);
+    memset(&a, 0, sizeof a);
+}
+// At the start: whose the account in use is, is noted; one of another place's makes room, once it is safe where it belongs.
+void own_start(void) {
+    char origin[256], to[300], was[300];
+    int identity;
+    OwnAccount a;
+    plat_lock(&g_kept);
+    in_use_read(&a);
+    if (a.name[0] && in_use(origin, sizeof origin, &identity)) {
+        const int noted = own_setting("pin_for", NULL, was, sizeof was);
+        if (in_use_for(origin, identity, &a)) {
+            snprintf(to, sizeof to, "%s%s", origin, identity ? SEATAPI_IDENTITY_TAG : "");
+            if (strcmp(was, to)) own_setting_set("pin_for", to);
+        } else {
+            sfmp_log("own account: the one in the settings isn't for %s", origin);
+            if (!identity && (noted || in_a_slot(&a))) in_use_keep(), in_use_take(origin, 0);
+        }
+    }
+    memset(&a, 0, sizeof a);
+    plat_unlock(&g_kept);
+}
+
+static int kept_read(const char *server, OwnAccount *a) {
+    char base[256], v[8];
+    memset(a, 0, sizeof *a);
+    if (!seatapi_base(server, base, sizeof base)) return 0;
+    account_of(base, a);
     char name[64], pin[SEATAPI_SECRET_MAX + 1];   // a developer's
     if (own_setting(NULL, "SFMP_PIN_NAME", name, sizeof name) && seatapi_name_ok(name)) {
         if (!same(name, a->name)) memset(a, 0, sizeof *a);
@@ -205,11 +334,10 @@ int own_read(const char *server, OwnAccount *a) {
 }
 
 static void kept_write(const char *server, const OwnAccount *a) {
-    char base[256], origin[256];
-    int identity;
+    char base[256];
     if (!seatapi_base(server, base, sizeof base)) return;
     slot_write(base, 0, a);
-    if (in_use(origin, sizeof origin, &identity) && !identity && same(origin, base)) in_use_write(a);
+    if (in_use_is(base)) in_use_write(a, base, 0);
 }
 
 void own_keep(const char *server, const OwnAccount *a) {
@@ -224,6 +352,19 @@ int own_officials(const char *list) {
     own_setting(OFFICIALS, NULL, was, sizeof was);
     const int news = strcmp(was, list) != 0;
     if (news) own_setting_set(OFFICIALS, list);
+    char origin[256];
+    OwnAccount a, kept;
+    for (const char *p = list; news && *p; p += strcspn(p, ","), p += strspn(p, ",")) {
+        snprintf(origin, sizeof origin, "%.*s", (int)strcspn(p, ","), p);
+        if (!has_official_slot(origin)) continue;   // else it is known now whose the old slot is
+        const int here = in_use_is(origin);
+        memset(&a, 0, sizeof a);
+        if (here) in_use_read(&a);
+        // The player signed out there before that was known (and not in again with 0.4.0)
+        if (read_slot(OFFICIAL_SLOT, &kept) && is_gone(origin, kept.name) && !same(a.name, kept.name)) slot_erase(OFFICIAL_SLOT, kept.name);
+        if (here && !a.name[0] && in_list(origin)) in_use_take(origin, 0);
+        memset(&a, 0, sizeof a), memset(&kept, 0, sizeof kept);
+    }
     plat_unlock(&g_kept);
     return news;
 }
@@ -234,36 +375,38 @@ int own_official(const char *server) {
     return r;
 }
 
+// Signed out, or the gamertag is deleted: it is erased wherever this version, or an older one, would find it.
 void own_forget(const char *server) {
-    OwnAccount none = {0};
-    own_keep(server, &none);
+    static const OwnAccount none;
+    OwnAccount a;
+    char base[256], key[48];
+    if (!seatapi_base(server, base, sizeof base)) return;
+    plat_lock(&g_kept);
+    memset(&a, 0, sizeof a);
+    // the account in use is another place's: it is not the one that goes
+    const int in_use_here = in_use_is(base);
+    in_use_read(&a);
+    if (in_use_here && a.name[0] && !in_use_for(base, 0, &a)) in_use_keep();
+    account_of(base, &a);
+    if (a.name[0]) field_key(key_of(base), "out", key, sizeof key), own_setting_set(key, "1"), gone_set(base, a.name, 1);
+    if (has_official_slot(base)) slot_erase(OFFICIAL_SLOT, a.name);
+    slot_erase(key_of(base), a.name);
+    if (in_use_here) in_use_write(&none, base, 0);
+    memset(&a, 0, sizeof a);
+    plat_unlock(&g_kept);
 }
 
 static void kept_select(const char *server, const char *identity) {
     char was[256] = "", now[256], base[256];
     int was_identity = 0;
-    OwnAccount a;
     if (!seatapi_base(server, base, sizeof base) || !seatapi_base(identity[0] ? identity : server, now, sizeof now)) return;
     int had = in_use(was, sizeof was, &was_identity);
     if (!had || !same(was, now) || was_identity != (identity[0] != 0)) {
-        OwnAccount kept;
-        in_use_read(&a);
-        char discord[8];
-        if (had && a.name[0] && !slot_read(was, &kept)) {
-            slot_write(was, was_identity, &a);
-            own_setting("pin_discord", NULL, discord, sizeof discord);
-            slot_put(was, "discord", discord);
-        }
-        // what an older version reads of the account in use is this place's from here on, or nobody's
-        slot_read(now, &a);
-        in_use_write(&a);
+        in_use_keep();
+        in_use_take(now, identity[0] != 0);
         own_setting_set("identity", identity[0] ? now : NULL);
         own_setting_set("identity_name", NULL);
-        slot_get(now, "discord", discord, sizeof discord);
-        own_setting_set("pin_discord", discord);
-        memset(&kept, 0, sizeof kept);
     }
-    memset(&a, 0, sizeof a);
     own_setting_set("seat", base);
 }
 

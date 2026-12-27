@@ -40,6 +40,8 @@ typedef struct NetServer {
     int ms;                             // how far: -1 not known
 } NetServer;
 enum { NET_SERVERS = 60 };
+uint32_t net_again_ms(uint32_t *wait);   // how long until the list is asked for again
+int net_private(const char *address);   // 1: on this computer or in a home's network: somebody's own
 void net_look(void);                    // a page shows the list: read it again now and then
 int net_servers(NetServer *out, int cap, int *failed);   // official ones first, then the nearest
 void net_choose(const char *address, int typed);   // the player chose it, or typed it: looks at the server, then takes it
@@ -63,6 +65,7 @@ typedef struct OwnAccount {
 // The official servers of the server list, "address,address": kept for when there is no list. 1: they are others than before.
 enum { OWN_OFFICIALS_MAX = 480 };
 int own_officials(const char *list);
+void own_start(void);                   // once, before anything reads an account: whose the one in the settings is
 int own_official(const char *server);   // 1: it is one of those
 int own_setting(const char *key, const char *env, char *out, size_t cap);   // the environment, else the mod's settings
 int own_setting_set(const char *key, const char *value);
