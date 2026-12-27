@@ -63,7 +63,7 @@ class Lists(http.server.BaseHTTPRequestHandler):
         if self.path == "/test/listed":   # the server is in the list from now on, as a community server
             self.server.items = [("Down", False, "http://gone.localhost:9"), ("test", False, SEAT)]
         if self.path == "/test/official":   # there is a list from now on, and the server is an official one of it
-            self.server.items = [("test", True, SEAT)]
+            self.server.items = [("test", True, SEAT), ("Near", False, self.server.near)]
         self.answer(body)
 
     do_PUT = do_POST
@@ -76,6 +76,8 @@ class Lists(http.server.BaseHTTPRequestHandler):
             status, said = 200, json.dumps({"kind": "server", "items": [
                 {"id": f"S{n}", "name": name, "region": "test", "version": "1", "players": n, "capacity": 50, "endpoint": endpoint,
                  "official": official, "meta": {}} for n, (name, official, endpoint) in enumerate(self.server.items)]}).encode()
+        elif self.path == "/test/pings":
+            status, said = 200, json.dumps({"pings": Near.pings}).encode()
         elif self.path.startswith("/test/"):
             status, said = 200, b"{}"
         else:
@@ -93,6 +95,21 @@ class Lists(http.server.BaseHTTPRequestHandler):
         self.send_header("content-length", str(len(said)))
         self.end_headers()
         self.wfile.write(said)
+
+
+class Near(http.server.BaseHTTPRequestHandler):
+    """A community server, which counts who asks it for a ping."""
+    pings = 0
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        Near.pings += 1
+        self.send_response(200)
+        self.send_header("content-length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
 
 
 def ask(url, body=None, bearer=None, method=None):
@@ -179,6 +196,10 @@ def run(player_exe, library, server_exe, dev_exe, updater):
         unlisted = listing(("Down", False, "http://gone.localhost:9"))
         broken = listing()
         broken.items = None
+        Near.pings = 0
+        near = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Near)
+        threading.Thread(target=near.serve_forever, daemon=True).start()
+        broken.near = f"http://near.localhost:{near.server_port}"
         releases = fake_release.serve(release(tmp, "99.0.0"))
         try:
             network = start("network", [dev_exe, "servers", GAME], stdin=subprocess.PIPE)
@@ -223,7 +244,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 folder.mkdir()
                 shutil.copy2(library, folder / library.name)
                 me = [player_exe, "online", folder, role, own_at if role == "wrong" else SEAT]
-                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given"):
+                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given", "home"):
                     return start(role, [dev_exe, "play", player, *me])
                 accounts = tmp / "infinity-dev" / player.lower()
                 if role == "unreadable":
@@ -255,7 +276,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
             wrong = []
             for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh"), ("Ann", "stale")],
                              [("Ann", "later"), ("Bob", "old"), ("Dan", "moved")],
-                             [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable"), ("Ann", "typed"), ("Bob", "given")],
+                             [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable"), ("Ann", "typed"), ("Bob", "given"), ("Cid", "home")],
                              [("Bob", "refused")], [("Ann", "unreachable")]):
                 if ("Ann", "unreachable") in together:
                     network.kill()
@@ -284,7 +305,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 if p.poll() is not None:
                     wrong.append(name)
             said = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in logs.glob("*.log")}
-            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "unreachable", "unreadable", "folder"):
+            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "home", "unreachable", "unreadable", "folder"):
                 print("".join(line + "\n" for line in said[role].splitlines() if line.startswith(role + ": ")), end="")
             ids = [re.search(r"id ([0-9a-f]{16})", said[r]) for r in ("host", "guest")]
             # the first 8 bytes without the top bit, as online.c has had them since 0.1.0
@@ -298,7 +319,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 print(f"---- {f.parent.name}/{f.name}\n{f.read_text(encoding='utf-8', errors='replace')[-6000:]}")
             raise
         finally:
-            for s in (lists, unlisted, broken, releases):
+            for s in (lists, unlisted, broken, near, releases):
                 s.shutdown()
                 s.server_close()
             for p in reversed(started):

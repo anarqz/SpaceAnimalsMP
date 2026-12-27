@@ -6,9 +6,12 @@ its entry here: a `## <version>` heading, then the entry, with no other `## ` he
 ## 0.4.1 - 2026-12-27
 
 - **The server comes from the server list.** The mod no longer has a game server's address built in. A new player gets the nearest official server in Infinity's server list, and the mod remembers it. When the official server gets a new address, the mod finds it there.
-- **You stay where you are.** The server in your settings stays for as long as it answers. If it stops answering and isn't in the server list any more, you get an official server instead, and a message names both. A server you typed in yourself, or picked in the Infinity Launcher, is never replaced.
+- **You stay where you are.** The server in your settings stays for as long as it answers. If it stops answering and isn't in the server list any more, you get an official server instead, and a message names both. A server you typed in yourself, picked in the Infinity Launcher, or run at home is never replaced.
 - **Your account stays with the server.** Gamertags and PINs saved by earlier versions are found again, also when the official server has a new address, and also if you go back to 0.4.0.
-- **No server yet?** Account says why (the server list can't be read, or no official server answers), and the mod keeps trying by itself.
+- **Signing out is signing out.** When you sign out or delete your gamertag, its PIN is erased everywhere the mod kept it for that server, also where earlier versions put it. Your accounts on other servers stay.
+- **Your PIN goes only to the server it was made for.** For servers with their own gamertags and PINs: when the Infinity Launcher put another server into the settings, the PIN of the server before could be sent to it. It no longer is.
+- **No server yet?** Account says why (the server list can't be read, no official server answers, or a part of the mod is missing), and the mod keeps trying by itself, less often the longer it takes.
+- **Fewer questions to servers.** Community servers are only asked for their ping while you look at the list.
 - **Join on friends who still have 0.4.0 or older:** if the official server has a new address and they still use the old one, you may be told that their server isn't in the server list. You're on the same server: look for them in the game.
 
 ## 0.4.0 - 2026-12-26
