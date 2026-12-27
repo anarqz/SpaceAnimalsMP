@@ -261,7 +261,7 @@ static void own_part(const SarUiBuilder *b, const char *server) {
                     T(K("sfmp.own.delete_text", "Anyone can take this gamertag afterwards. This can't be undone.")),
                     T(K("sfmp.own.delete_yes", "Delete")), SAR_UI_BUTTON_DANGER);
         if (r) asked = ASKED_NOTHING;
-        if (r == 1) own_delete(server);
+        if (r == 1) own_delete(server, a.name);
     }
     memset(&a, 0, sizeof a);
 }

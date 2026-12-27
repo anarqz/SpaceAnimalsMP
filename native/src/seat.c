@@ -476,14 +476,15 @@ static int state_now(void) { return atomic_load(&g_again) ? SEAT_WAITING : atomi
 
 int seat_ticket_wait(int ms) {
     uint64_t w = prof_wait_begin();   // the game's sign-in thread stands still here (prof.c: the hitch report says so)
+    uint64_t until = plat_ms() + (uint64_t)(ms > 0 ? ms : 0);   // by the clock: on a busy computer each pause is longer
     int state;
-    for (int t = 0;; t += 50) {
+    for (;;) {
         if ((state = state_now()) != SEAT_WAITING) {
             plat_lock(&g_life);       // seat_apply may have begun since
             if ((state = atomic_load(&g_state)) == SEAT_SEATED) atomic_store(&g_taken, 1);   // the game takes this ticket: from here on the server stays
             plat_unlock(&g_life);
         }
-        if (state != SEAT_WAITING || t >= ms) break;
+        if (state != SEAT_WAITING || plat_ms() >= until) break;
         plat_sleep_ms(50);
     }
     prof_wait_end(w);

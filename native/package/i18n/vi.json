@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Hãy giữ lại: nó giúp bạn đăng nhập trên máy tính khác.",
  "sfmp.own.no_such": "Không có gamertag này ở đây.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} chưa bị xóa vì bạn đã đổi tài khoản hoặc máy chủ trước đó.",
  "sfmp.own.offline": "Máy chủ không phản hồi. Hãy kiểm tra kết nối.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "Mã PIN gồm sáu chữ số.",

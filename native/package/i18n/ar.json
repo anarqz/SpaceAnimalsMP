@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "اسم اللاعب",
  "sfmp.own.keep_pin": "احتفظ به: يتيح لك تسجيل الدخول على جهاز كمبيوتر آخر.",
  "sfmp.own.no_such": "لا يوجد اسم لاعب كهذا هنا.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: لم يُحذف {name} لأنك غيّرت حسابك أو الخادم قبل ذلك.",
  "sfmp.own.offline": "الخادم لا يستجيب. تحقق من اتصالك.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "يتكون رمز PIN من ستة أرقام.",

@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Збережіть його: з ним ви ввійдете на іншому ПК.",
  "sfmp.own.no_such": "Тут немає такого gamertag.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} не видалено, бо перед цим ви змінили обліковий запис або сервер.",
  "sfmp.own.offline": "Сервер не відповідає. Перевірте з'єднання.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN складається з шести цифр.",

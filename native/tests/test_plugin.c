@@ -2770,6 +2770,130 @@ static void let_go(void *seat_url) {
     plat_sleep_ms(1000);
     fake_post(seat_url, "/test/v1/hold", "{\"on\": false}");
 }
+// Until somebody waits at the fake server that holds its answers back: who gives a seat back, or (friends) who reads friends.
+static int held_until(const char *seat_url, int friends) {
+    char url[300], waiting[64] = "";
+    snprintf(url, sizeof url, "%s/test/v1/hold", seat_url);
+    for (int i = 0; i < 600; i++) {
+        plat_http("POST", url, NULL, friends ? "{\"on\": true, \"friends\": true}" : "{\"on\": true}", waiting, sizeof waiting, 5000);
+        if (strstr(waiting, ": ") && !strstr(waiting, ": 0")) return 1;
+        if (friends) page_build("sfmp.friends", 0);   // who looks at them has them read every 10 seconds
+        plat_sleep_ms(50);
+    }
+    return 0;
+}
+// A start of the game, seated as Rafa, whose policy is accepted, as Luz's is.
+static void starts_as_rafa(const char *seat_url) {
+    ui_reset();
+    g_nsettings = 0;
+    set("update", "off");
+    set("discord_shown", "1");
+    mode_env("online");
+    set("seat", seat_url);
+    set("pin_name", "Rafa");
+    set("pin", "222222");
+    set("consent18", "1");
+    fake_accept(seat_url, "Rafa", "222222");
+    fake_accept(seat_url, "Luz", "333333");
+    CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && seat_until(SEAT_SEATED) && step_until(UI_STEP_DONE));
+}
+static void becomes_luz(void) { fk_setting_set("pin_name", "Luz"), fk_setting_set("pin", "333333"), fk_setting_set("consent18", "1"); }
+
+// What the game's sign-in asks, in this order (seen live): whether there is an account, the token, the id, the id, the token.
+#define RAFA_ID 0x20246e6eef935e64ull
+#define LUZ_ID 0x1378a8adbbe4584full
+static int asks_sign_in(void) {
+    SarCpu c = {0};
+    find("_ZN2nn7account36EnsureNetworkServiceAccountAvailableERKNS0_10UserHandleE")(&c);
+    return c.x[0] == 0;
+}
+static uint64_t asks_id(void) {
+    uint64_t id = 0;
+    SarCpu c = {0};
+    c.x[0] = (uint64_t)(uintptr_t)&id;
+    find("_ZN2nn7account26GetNetworkServiceAccountIdEPNS0_23NetworkServiceAccountIdERKNS0_10UserHandleE")(&c);
+    return id;
+}
+static int asks_token(void) {   // 1: it is the seat's ticket
+    char ticket[sizeof g_cfg.ticket] = "";
+    uint64_t len = 0;
+    SarCpu c = {0};
+    c.x[0] = (uint64_t)(uintptr_t)&len, c.x[1] = (uint64_t)(uintptr_t)ticket, c.x[2] = sizeof ticket;
+    find("_ZN2nn7account37LoadNetworkServiceAccountIdTokenCacheEPmPcmRKNS0_10UserHandleE")(&c);
+    return g_cfg.ticket[0] && len == strlen(g_cfg.ticket) && !memcmp(ticket, g_cfg.ticket, len);
+}
+static int seated_as(const char *who) {
+    char name[32];
+    return seat_status(NULL, 0, name, sizeof name, NULL, 0) == SEAT_SEATED && !strcmp(name, who);
+}
+// The player is another one from the moment the game signs in: the id and the ticket it gets are of one account.
+static void test_one_account(const char *seat_url) {
+    // the seat of before is still being given back when the game asks for the id: it waits for the new one, as the token does
+    starts_as_rafa(seat_url);
+    CHECK(asks_id() == RAFA_ID);                      // no sign-in: that fixes no server, or Luz would have to wait for the next start
+    CHECK(asks_sign_in());
+    becomes_luz();
+    fake_post(seat_url, "/test/v1/hold", "{\"on\": true}");
+    net_apply();
+    CHECK(held_until(seat_url, 0) && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+    PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
+    CHECK(asks_id() == LUZ_ID);
+    CHECK(asks_token() && seated_as("Luz"));
+    plat_thread_join(later);
+    game_ends();
+
+    // between the id and the token: too late for this run
+    starts_as_rafa(seat_url);
+    CHECK(asks_sign_in() && asks_id() == RAFA_ID);
+    becomes_luz();
+    CHECK(seat_apply() == -1);
+    CHECK(asks_token() && seated_as("Rafa") && asks_id() == RAFA_ID);
+    game_ends();
+
+    // the new server never answers: one sign-in waits 30 seconds, not 30 for each of its questions
+    starts_as_rafa(seat_url);
+    uint64_t from = plat_ms();                        // (the seat of before is given back in that time too)
+    CHECK(asks_sign_in());
+    fk_setting_set("seat", "http://127.0.0.1:9");
+    CHECK(seat_apply() == 1);
+    CHECK(!asks_token());
+    uint64_t none = asks_id();
+    CHECK(none != RAFA_ID && asks_id() == none && !asks_token());
+    uint64_t took = plat_ms() - from;
+    CHECK(took >= 30000 && took < 45000);
+    if (took < 30000 || took >= 45000) fprintf(stderr, "the sign-in waited %u ms\n", (unsigned)took);
+    // and a seat that comes after that is no ticket for the id it has; the next questions are the new account's
+    fk_setting_set("seat", seat_url);
+    becomes_luz();
+    CHECK(seat_apply() == 1 && seat_until(SEAT_SEATED) && seated_as("Luz"));
+    CHECK(!asks_token());
+    CHECK(asks_id() == LUZ_ID && asks_token());
+    game_ends();
+}
+
+// A deletion the player confirmed while their friends are being read is that account's, on that server, or nobody's.
+static void test_delete_changed(const char *seat_url) {
+    char localhost[100];   // the same fake under another spelling of its address: another server
+    snprintf(localhost, sizeof localhost, "http://localhost:%s", strrchr(seat_url, ':') + 1);
+    for (int way = 0; way < 2; way++) {
+        starts_as_rafa(seat_url);
+        const int before = noticed("Rafa was not deleted, because you changed your account or server first.");
+        CHECK(held_until(seat_url, 1));
+        g_answer = 1;
+        press("own.delete");
+        CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete Rafa?") != NULL);
+        if (way == 0) becomes_luz();
+        else own_select(localhost, "");
+        fake_post(seat_url, "/test/v1/hold", "{\"on\": false}");
+        for (int i = 0; i < 400 && noticed("Rafa was not deleted") == before; i++) plat_sleep_ms(50);
+        CHECK(noticed("Rafa was not deleted, because you changed your account or server first.") == before + 1);
+        CHECK(way == 0 ? setting_is("pin_name", "Luz") && setting_is("pin", "333333") : setting_is("seat", localhost));
+        CHECK(seatapi_sign_in(seat_url, "Rafa", "222222", &(SeatApiPresence){0}).status == 200);
+        CHECK(seatapi_sign_in(seat_url, "Luz", "333333", &(SeatApiPresence){0}).status == 200);
+        game_ends();
+    }
+}
+
 static void test_ui_online(const char *seat_url) {
     // no server, and no list to take one from: the page says so; Friends has nothing without a gamertag
     ui_reset();
@@ -2952,12 +3076,11 @@ static void test_ui_online(const char *seat_url) {
     type("own.pin", pin);
     press("own.in");
     CHECK(ui_until("account", "Seated: online play is ready") && setting_is("pin", pin));
-    for (int i = 0; i < 5 && !setting_is("pin_name", ""); i++) {   // nothing is deleted while the friends are being read: the player asks again
-        g_answer = 1;
-        press("own.delete");
-        CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete FoxMcCloud?") != NULL);
-        for (int k = 0; k < 400 && (ui_build("account", 0), g_built.busy); k++) usleep(50000);
-    }
+    CHECK(held_until(seat_url, 1));                      // their friends are being read: it is deleted after that
+    g_answer = 1;
+    press("own.delete");
+    CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete FoxMcCloud?") != NULL);
+    fake_post(seat_url, "/test/v1/hold", "{\"on\": false}");
     CHECK(setting_until("pin_name", "") && step_until(UI_STEP_ACCOUNT));
     CHECK(seatapi_sign_in(seat_url, "FoxMcCloud", pin, &(SeatApiPresence){0}).status == 404);
     game_ends();
@@ -3019,40 +3142,26 @@ static void test_ui_online(const char *seat_url) {
     CHECK(ui_until("account", "Accept the privacy policy to play online.") && ui_until("account", "I'm 18 or older and I accept the privacy policy"));
     press("own.accept");
     CHECK(setting_until("consent18", "1") && seat_until(SEAT_SEATED) && seat_ticket_wait(1000) == 1 && step_until(UI_STEP_DONE));
-    CHECK(setting_until("friend_add", "") && noticed("friend request to Luz sent") == 1);
+    CHECK(setting_until("friend_add", ""));
+    for (int i = 0; i < 400 && !noticed("friend request to Luz sent"); i++) plat_sleep_ms(50);   // said just after that
+    CHECK(noticed("friend request to Luz sent") == 1);
     game_ends();
     fake_policy(seat_url, "The last policy.", 0);
 
     // the player is another one now, and the seat of before is still being given back, as the game signs in: it waits for the
     // new seat, and gets that one's ticket
-    fake_accept(seat_url, "Luz", "333333");
-    ui_reset();
-    g_nsettings = 0;
-    set("update", "off");
-    set("discord_shown", "1");
-    mode_env("online");
-    set("seat", seat_url);
-    set("pin_name", "Rafa");
-    set("pin", "222222");
-    set("consent18", "1");
-    fake_accept(seat_url, "Rafa", "222222");
-    CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && seat_until(SEAT_SEATED) && step_until(UI_STEP_DONE));
-    char url[300], waiting[64] = "", name[32], ticket[sizeof g_cfg.ticket] = "";
-    snprintf(url, sizeof url, "%s/test/v1/hold", seat_url);
-    fk_setting_set("pin_name", "Luz"), fk_setting_set("pin", "333333"), fk_setting_set("consent18", "1");
+    starts_as_rafa(seat_url);
+    becomes_luz();
     fake_post(seat_url, "/test/v1/hold", "{\"on\": true}");
     net_apply();
-    for (int i = 0; i < 400 && !strstr(waiting, ": 1"); i++) plat_sleep_ms(10), plat_http("POST", url, NULL, "{\"on\": true}", waiting, sizeof waiting, 5000);
-    CHECK(strstr(waiting, ": 1") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+    CHECK(held_until(seat_url, 0) && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
     PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
-    SarCpu tc = {0};
-    uint64_t len = 0;
-    tc.x[0] = (uint64_t)(uintptr_t)&len, tc.x[1] = (uint64_t)(uintptr_t)ticket, tc.x[2] = sizeof ticket;
-    find("_ZN2nn7account37LoadNetworkServiceAccountIdTokenCacheEPmPcmRKNS0_10UserHandleE")(&tc);
-    CHECK(g_cfg.ticket[0] && len == strlen(g_cfg.ticket) && !memcmp(ticket, g_cfg.ticket, len));   // and no dev token
-    CHECK(seat_status(NULL, 0, name, sizeof name, NULL, 0) == SEAT_SEATED && !strcmp(name, "Luz"));
+    CHECK(asks_token() && seated_as("Luz"));             // and no dev token
     plat_thread_join(later);
     game_ends();
+
+    test_one_account(seat_url);
+    test_delete_changed(seat_url);
 }
 
 // ---- prof.c: where a slow frame's time went ---------------------------------------------------------------------------

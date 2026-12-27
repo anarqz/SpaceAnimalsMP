@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "गेमरटैग",
  "sfmp.own.keep_pin": "इसे संभालकर रखें: इससे आप दूसरे PC पर साइन इन करते हैं।",
  "sfmp.own.no_such": "यहाँ ऐसा कोई गेमरटैग नहीं है।",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} को नहीं हटाया गया, क्योंकि आपने उससे पहले खाता या सर्वर बदल दिया।",
  "sfmp.own.offline": "सर्वर जवाब नहीं दे रहा। अपना कनेक्शन जाँचें।",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN छह अंकों का होता है।",

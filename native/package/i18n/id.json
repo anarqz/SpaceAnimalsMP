@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Simpan baik-baik: dengan ini kamu bisa masuk di PC lain.",
  "sfmp.own.no_such": "Gamertag itu tidak ada di sini.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} tidak dihapus karena kamu mengganti akun atau server lebih dulu.",
  "sfmp.own.offline": "Server tidak menjawab. Periksa koneksimu.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN terdiri dari enam angka.",

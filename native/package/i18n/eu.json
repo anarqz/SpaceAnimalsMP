@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Gorde ezazu: beste PC batean saioa hasteko balio du.",
  "sfmp.own.no_such": "Ez dago gamertag hori hemen.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} ez da ezabatu, lehenago kontua edo zerbitzaria aldatu duzulako.",
  "sfmp.own.offline": "Zerbitzariak ez du erantzuten. Egiaztatu konexioa.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN batek sei zenbaki ditu.",

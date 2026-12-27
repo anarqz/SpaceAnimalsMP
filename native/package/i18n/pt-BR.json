@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Guarde-o: ele serve para entrar em outro PC.",
  "sfmp.own.no_such": "Esse gamertag não existe aqui.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} não foi excluído, porque você mudou de conta ou de servidor antes.",
  "sfmp.own.offline": "O servidor não responde. Verifique sua conexão.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "Um PIN tem seis dígitos.",

@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Guarda'l: et permet iniciar la sessió en un altre PC.",
  "sfmp.own.no_such": "Aquí no hi ha cap gamertag amb aquest nom.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} no s'ha esborrat perquè abans has canviat de compte o de servidor.",
  "sfmp.own.offline": "El servidor no respon. Comprova la connexió.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "Un PIN té sis xifres.",

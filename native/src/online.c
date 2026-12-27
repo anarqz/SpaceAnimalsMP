@@ -166,6 +166,15 @@ static void ov_ok(SarCpu *c) { ret_x(c, 0); }
 #define SEAT_PATIENCE_MS 3000             // a seat being asked for at the game's start
 static atomic_ullong g_sign_in_refused;   // plat_ms() of the last refusal
 static atomic_int g_sign_in_held;
+// A sign-in that was let through asks for the token, the id, the id again and the token again, and only then looks the lobby
+// up and wants its certificate. A seat that starts over meanwhile (another account or server) is waited for, once in all.
+#define SIGN_IN_WAIT_MS 30000
+static atomic_ullong g_sign_in_until;     // plat_ms() from which that sign-in waits no more; 0: none was let through
+static atomic_ullong g_sign_in_id;        // the id it was given last, 0 none yet
+static int sign_in_left(void) {
+    unsigned long long until = atomic_load(&g_sign_in_until), now = plat_ms();
+    return until > now ? (int)(until - now) : 0;
+}
 static atomic_uint g_frames;              // the game's frames (party_frame)
 int online_sign_in_held(void) { return atomic_load(&g_sign_in_held); }
 static int may_sign_in(int *state) {
@@ -199,6 +208,7 @@ static int hold_sign_in(int *state) {
     return 0;
 }
 static void ov_account_available(SarCpu *c) {
+    atomic_store(&g_sign_in_until, 0);
     int state, ready = may_sign_in(&state), shown = 0;
     for (int t = 0; !ready && state == SEAT_WAITING && t < SEAT_PATIENCE_MS; t += 50) {
         plat_sleep_ms(50);
@@ -217,7 +227,12 @@ static void ov_account_available(SarCpu *c) {
         sfmp_log("online: %s", ready ? "the player is set up: the sign-in goes on" : shown ? "no sign-in: the window was closed"
                                                                                           : "no sign-in: no window to set up in");
     }
-    if (ready) { ret_x(c, 0); return; }
+    if (ready) {
+        atomic_store(&g_sign_in_id, 0);
+        atomic_store(&g_sign_in_until, plat_ms() + SIGN_IN_WAIT_MS);
+        ret_x(c, 0);
+        return;
+    }
     atomic_store(&g_sign_in_refused, plat_ms());
     if (!shown)
         sfmp_notice(10, K("sfmp.notice.not_connected", "SpaceAnimalsMP: to play online, sign in first (ONLINE > Account in the menu, F1)"),
@@ -231,7 +246,11 @@ static int refused_just_now(void) {
 }
 static void ov_nsa_get_id(SarCpu *c) {
     uint64_t *o = arg_p(c, 0);
-    if (o) *o = account_id();
+    int left = sign_in_left();
+    if (left) seat_ticket_wait(left);   // the id and the ticket are one seat's. Outside a sign-in nothing waits and no seat is fixed
+    uint64_t id = account_id();
+    atomic_store(&g_sign_in_id, id);
+    if (o) *o = id;
     ret_x(c, 0);
 }
 // The player's own nn::friends::Profile (GetProfileList's output at sign-in): the friend service does not fill it, so
@@ -258,8 +277,14 @@ static void ov_nsa_load_token(SarCpu *c) {
     char *buf = arg_p(c, 1);
     uint64_t cap = arg_x(c, 2);
     char dev[128];
-    seat_ticket_wait(30000);   // a gamertag's seat: its ticket (at once without a seat server)
+    // a gamertag's seat: its ticket (at once without a seat server)
+    int seated = seat_ticket_wait(atomic_load(&g_sign_in_until) ? sign_in_left() : SIGN_IN_WAIT_MS);
+    uint64_t id = atomic_load(&g_sign_in_id);
     const char *token = g_cfg.ticket;
+    if (seated && atomic_load(&g_sign_in_until) && id && id != account_id()) {   // the seat came after the wait was over
+        sfmp_log("online: the seat is another account's than this sign-in's id: the game has to sign in again");
+        token = "";
+    }
     if (!token[0]) { dev_token(dev, sizeof dev); token = dev; }
     size_t len = strlen(token);
     if (buf && cap >= len) {
@@ -268,7 +293,7 @@ static void ov_nsa_load_token(SarCpu *c) {
     } else if (out_len) {
         *out_len = 0;
     }
-    sfmp_log("online: account token %s (%u bytes)", g_cfg.ticket[0] ? "is the lobby ticket" : "is a dev token",
+    sfmp_log("online: account token %s (%u bytes)", token != dev ? "is the lobby ticket" : "is a dev token",
              (unsigned)len);
     ret_x(c, 0);
 }

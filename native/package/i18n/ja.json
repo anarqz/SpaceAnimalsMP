@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "ゲーマータグ",
  "sfmp.own.keep_pin": "保管してください：別のPCでのサインインに使います。",
  "sfmp.own.no_such": "そのゲーマータグはここにはありません。",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: 先にアカウントかサーバーが変更されたため、{name}は削除されませんでした。",
  "sfmp.own.offline": "サーバーが応答しません。接続を確認してください。",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PINは6桁の数字です。",

@@ -87,7 +87,8 @@ void own_forget(const char *server);
 // For the pages: each starts a job, and own_view says how it goes.
 void own_sign_in(const char *server, const char *name, const char *pin, int create);
 void own_accept(const char *server);    // the privacy policy that own_view shows
-void own_delete(const char *server);    // the gamertag, from the server and from here
+void own_delete(const char *server, const char *name);   // the gamertag, from the server and from here; as soon as it can be asked,
+                                        // unless another account or server is in use by then
 typedef struct OwnView {
     int busy;
     char new_pin[8];                    // of an account that was made now: to be written down

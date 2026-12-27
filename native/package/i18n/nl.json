@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Bewaar hem: hiermee log je in op een andere pc.",
  "sfmp.own.no_such": "Die gamertag bestaat hier niet.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} is niet verwijderd, omdat je eerst van account of server bent gewisseld.",
  "sfmp.own.offline": "De server antwoordt niet. Controleer je verbinding.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "Een PIN heeft zes cijfers.",

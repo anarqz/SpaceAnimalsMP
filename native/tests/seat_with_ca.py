@@ -3,7 +3,8 @@
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 """The mod core's fake seat server (npln/mod-core/tests/fake_seat.py) with the lobbyCa a real server's status has, and with
-POST /test/v1/hold {on}: while it is on, nobody who gives a seat back is answered (for 8 s at most). It says how many wait.
+POST /test/v1/hold {on, friends?}: while it is on, nobody who gives a seat back is answered (for 8 s at most), or, with
+friends, nobody who reads their friends. It says how many wait.
 
 usage: python -I seat_with_ca.py <fake_seat.py> <port file>
 """
@@ -28,27 +29,30 @@ def send_with_ca(self, status, body=None, headers=None):
 
 
 fake.Handler.send = send_with_ca
-post, delete = fake.Handler.do_POST, fake.Handler.do_DELETE
-hold = {"on": False, "waiting": 0}
+get, post, delete = fake.Handler.do_GET, fake.Handler.do_POST, fake.Handler.do_DELETE
+hold = {"on": False, "path": "", "waiting": 0}
 
 
 def post_or_hold(self):
     if self.path != "/test/v1/hold":
         return post(self)
-    hold["on"] = self.body()["on"]
+    b = self.body()
+    hold.update(on=b["on"], path="/seat/v1/friends" if b.get("friends") else "/seat/v1/sessions/")
     send(self, 200, {"waiting": hold["waiting"]})
 
 
-def delete_later(self):
-    if self.path.startswith("/seat/v1/sessions/"):
-        hold["waiting"] += 1
-        until = time.monotonic() + 8
-        while hold["on"] and time.monotonic() < until:
-            time.sleep(0.05)
-        hold["waiting"] -= 1
-    delete(self)
+def later(answer):
+    def held(self):
+        if hold["on"] and self.path.startswith(hold["path"]):
+            hold["waiting"] += 1
+            until = time.monotonic() + 8
+            while hold["on"] and time.monotonic() < until:
+                time.sleep(0.05)
+            hold["waiting"] -= 1
+        answer(self)
+    return held
 
 
-fake.Handler.do_POST, fake.Handler.do_DELETE = post_or_hold, delete_later
+fake.Handler.do_GET, fake.Handler.do_POST, fake.Handler.do_DELETE = later(get), post_or_hold, later(delete)
 sys.argv[1:] = sys.argv[2:]
 fake.main()

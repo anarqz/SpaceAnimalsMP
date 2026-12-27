@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Oyuncu etiketi",
  "sfmp.own.keep_pin": "Sakla: başka bir bilgisayarda giriş yapmanı sağlar.",
  "sfmp.own.no_such": "Burada böyle bir oyuncu etiketi yok.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} silinmedi, çünkü önce hesabını veya sunucunu değiştirdin.",
  "sfmp.own.offline": "Sunucu yanıt vermiyor. Bağlantını kontrol et.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN altı rakamdan oluşur.",

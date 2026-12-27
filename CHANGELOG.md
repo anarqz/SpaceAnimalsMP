@@ -13,6 +13,8 @@ its entry here: a `## <version>` heading, then the entry, with no other `## ` he
 - **No server yet?** Account says why (the server list can't be read, no official server answers, or a part of the mod is missing), and the mod keeps trying by itself, less often the longer it takes.
 - **Fewer questions to servers.** Community servers are only asked for their ping while you look at the list.
 - **Join works with friends on older versions.** A friend on 0.4.0 or 0.3.5 may still use an older address of the official server. Join now takes you to the official server in the list, or tells you that you're on it already.
+- **Changing account or server at the last moment.** When you change your account or server just as the game goes online, the game waits up to 30 seconds for the new one, instead of an attempt that the server turns down.
+- **Delete my gamertag always answers.** If the mod was reading your friends at that moment, a deletion you confirmed was lost without a word; now it's done right after, and if you change your account or server first, nothing is deleted and a message says so.
 
 ## 0.4.0 - 2026-12-26
 

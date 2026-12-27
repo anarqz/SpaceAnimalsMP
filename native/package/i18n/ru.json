@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Ник",
  "sfmp.own.keep_pin": "Сохрани его: с ним ты войдёшь на другом ПК.",
  "sfmp.own.no_such": "Такого ника здесь нет.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: ник {name} не удалён, потому что до этого вы сменили учётную запись или сервер.",
  "sfmp.own.offline": "Сервер не отвечает. Проверь подключение.",
  "sfmp.own.pin": "PIN-код",
  "sfmp.own.pin_rule": "PIN-код — это шесть цифр.",

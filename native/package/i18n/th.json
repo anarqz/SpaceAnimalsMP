@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "เก็บไว้ให้ดี: ใช้ลงชื่อเข้าใช้บนพีซีเครื่องอื่น",
  "sfmp.own.no_such": "ไม่มี gamertag นี้ที่นี่",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: ไม่ได้ลบ {name} เพราะคุณเปลี่ยนบัญชีหรือเซิร์ฟเวอร์ก่อน",
  "sfmp.own.offline": "เซิร์ฟเวอร์ไม่ตอบสนอง ตรวจสอบการเชื่อมต่อของคุณ",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN มีตัวเลขหกหลัก",

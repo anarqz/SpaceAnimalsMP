@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "玩家代號",
  "sfmp.own.keep_pin": "請妥善保管：在另一台電腦上登入時需要它。",
  "sfmp.own.no_such": "這裡沒有這個玩家代號。",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP：{name} 沒有被刪除，因為你先變更了帳號或伺服器。",
  "sfmp.own.offline": "伺服器沒有回應。請檢查你的網路連線。",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "PIN 為六位數字。",

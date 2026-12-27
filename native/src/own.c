@@ -512,7 +512,11 @@ static SeatApiFriends g_friends;
 static char g_friends_of[256];
 static uint64_t g_friends_at;
 
-typedef struct Ask { char server[256], name[17], pin[48]; int act; } Ask;
+typedef struct Ask {
+    char server[256], name[17], pin[48];
+    char in_use[256];   // ASK_DELETE: the server in use when the player confirmed it (not always `server`: one chosen for the next start)
+    int act;
+} Ask;
 enum { ASK_SIGN_IN, ASK_CREATE, ASK_ACCEPT, ASK_POLICY, ASK_DELETE, ASK_FRIENDS, ASK_ADD, ASK_REMOVE };
 
 static void say_refused(const SeatApiResult *r) {
@@ -624,12 +628,34 @@ static void accept_policy(const Ask *q) {
     memset(&a, 0, sizeof a), memset(&p, 0, sizeof p);
 }
 
+// A deletion the player confirmed while another question was on its way: it goes out after that one. Under g_lock.
+static Ask g_delete;
+static void not_deleted(const char *name) {
+    sfmp_notice(10, K("sfmp.own.not_deleted", "SpaceAnimalsMP: {name} was not deleted, because you changed your account or server first."), "name", name, NULL);
+}
+static int ask_this(const Ask *what);
+static void delete_next(void) {
+    plat_lock(&g_lock);
+    if (g_delete.server[0] && ask_this(&g_delete)) g_delete.server[0] = 0;
+    plat_unlock(&g_lock);
+}
+
 static void delete_it(const Ask *q) {
     OwnAccount a;
-    if (!own_read(q->server, &a) || !a.pin[0]) return;
+    char in_use[256];
+    own_seat(in_use, sizeof in_use);
+    // The account and the server that were confirmed, or nothing is deleted
+    if (strcmp(in_use, q->in_use) || !own_read(q->server, &a) || !a.pin[0] || !same(a.name, q->name)) {
+        memset(&a, 0, sizeof a);
+        not_deleted(q->name);
+        return;
+    }
     SeatApiResult r = seatapi_profile_delete(q->server, a.name, a.pin);
     if (r.status / 100 == 2 || r.status == 404) {   // 404: it lapsed already
         own_forget(q->server);
+        plat_lock(&g_lock);
+        if (!strcmp(g_delete.server, q->server) && same(g_delete.name, q->name)) g_delete.server[0] = 0;   // confirmed twice
+        plat_unlock(&g_lock);
         net_note_set(NULL);
         sfmp_log("own account: %s is deleted on %s", a.name, q->server);
     } else {
@@ -676,25 +702,31 @@ static void ask_job(void *arg) {
     memset(q, 0, sizeof *q);
     free(q);
     atomic_store(&g_busy, 0);
+    delete_next();
     if (act == ASK_ACCEPT || act == ASK_SIGN_IN || act == ASK_CREATE || act == ASK_DELETE) net_apply(), ui_nav_sync();
     if (act != ASK_POLICY) friends_wake();
     ui_invalidate();
 }
 
-static int ask(int act, const char *server, const char *name, const char *pin) {
+static int ask_this(const Ask *what) {
     if (atomic_exchange(&g_busy, 1)) return 0;
-    Ask *q = calloc(1, sizeof *q);
-    if (q) {
-        q->act = act;
-        snprintf(q->server, sizeof q->server, "%s", server);
-        snprintf(q->name, sizeof q->name, "%s", name ? name : "");
-        snprintf(q->pin, sizeof q->pin, "%s", pin ? pin : "");
-    }
+    Ask *q = malloc(sizeof *q);
+    if (q) *q = *what;
     if (q && net_post(ask_job, q)) return 1;
     if (q) memset(q, 0, sizeof *q);
     free(q);
     atomic_store(&g_busy, 0);
     return 0;
+}
+
+static int ask(int act, const char *server, const char *name, const char *pin) {
+    Ask q = {.act = act};
+    snprintf(q.server, sizeof q.server, "%s", server);
+    snprintf(q.name, sizeof q.name, "%s", name ? name : "");
+    snprintf(q.pin, sizeof q.pin, "%s", pin ? pin : "");
+    int r = ask_this(&q);
+    memset(&q, 0, sizeof q);
+    return r;
 }
 
 void own_sign_in(const char *server, const char *name, const char *pin, int create) {
@@ -704,7 +736,18 @@ void own_sign_in(const char *server, const char *name, const char *pin, int crea
 }
 
 void own_accept(const char *server) { ask(ASK_ACCEPT, server, NULL, NULL); }
-void own_delete(const char *server) { ask(ASK_DELETE, server, NULL, NULL); }
+void own_delete(const char *server, const char *name) {
+    Ask q = {.act = ASK_DELETE};
+    snprintf(q.server, sizeof q.server, "%s", server);
+    snprintf(q.name, sizeof q.name, "%s", name);
+    own_seat(q.in_use, sizeof q.in_use);
+    plat_lock(&g_lock);
+    Ask before = g_delete;
+    g_delete = q;
+    plat_unlock(&g_lock);
+    if (before.server[0] && (strcmp(before.server, q.server) || strcmp(before.in_use, q.in_use) || !same(before.name, q.name))) not_deleted(before.name);
+    delete_next();
+}
 
 void own_view(const char *server, OwnView *v) {
     memset(v, 0, sizeof *v);

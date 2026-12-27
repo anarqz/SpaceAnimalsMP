@@ -139,6 +139,7 @@
  "sfmp.own.gamertag": "Gamertag",
  "sfmp.own.keep_pin": "Guarda-o: serve para iniciares sessão noutro PC.",
  "sfmp.own.no_such": "Esse gamertag não existe aqui.",
+ "sfmp.own.not_deleted": "SpaceAnimalsMP: {name} não foi eliminado, porque mudaste de conta ou de servidor antes.",
  "sfmp.own.offline": "O servidor não responde. Verifica a tua ligação.",
  "sfmp.own.pin": "PIN",
  "sfmp.own.pin_rule": "Um PIN tem seis algarismos.",
