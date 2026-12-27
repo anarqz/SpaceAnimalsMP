@@ -5,12 +5,15 @@ its entry here: a `## <version>` heading, then the entry, with no other `## ` he
 
 ## 0.4.0 - 2026-12-26
 
-- **Your Infinity account, the same in every game.** Started from the Infinity Launcher, you're signed in already. Without it, sign in once more with Discord on ONLINE > Account. You keep your gamertag, your friends and your place on the server.
-- **Join friends where they play.** The Friends drawer (Y) shows who is on another server, with **Join**, and the invitations friends send you through Infinity.
-- **INVITE FRIENDS needs 0.4.0 on both sides.** An invitation to a private match now reaches friends who are in the game on the same server, with this version or a newer one. It doesn't reach players on 0.3.5, nor theirs you, and the friends list says so when one didn't get there. Everything else works together: you meet players on 0.3.5 in the same matches.
+- **Your Infinity account, the same in every game.** You stay signed in: 0.4.0 finds the account that 0.3.5 and the Infinity Launcher keep on this computer. You only have to sign in once more, on ONLINE > Account, if you update from 0.3.4 or older or were signed out. You keep your gamertag, your friends and your place on the server.
+- **Join friends where they play.** The Friends drawer (Y) shows who is on another server, with **Join**, and the invitations friends send you through Infinity. Join goes to servers in the server list and tells you which one you're on now. If a friend plays on any other server, you're told its address, and nothing changes unless you type it in yourself.
+- **INVITE FRIENDS needs 0.4.0 on both sides.** An invitation to a private match now reaches friends who are in the game on the same server, with this version or a newer one. If you invite a player on 0.3.5, INVITE FRIENDS shows "Not sent" beside their name. An invitation from a player on 0.3.5 doesn't reach you, and neither of you is told. Everything else works together: you meet players on 0.3.5 in the same matches.
 - **The nearest server, by itself.** A new player gets the nearest official server that answers. All servers are on the Account page, and changing one counts at once, or from the next start if you're online already.
 - **Servers with gamertags of their own** still take a name and a PIN. A PIN is only ever sent to the server it's for.
-- **Going back works.** Put 0.3.5 back and its account and settings are where they were.
+- **Going back works.** Put 0.3.5 back and its account and settings are where they were. Also set `update = off` in `mod-settings/starfoxmp.ini`, or you're offered 0.4.0 again (with `update = install` it installs itself).
+- **It says why you have no seat.** Account shows when Infinity or the server can't be reached, and what to do when your sign-in on this computer can't be read.
+- **A bug report without addresses.** The zip only has logs of this version, without IP addresses and without the addresses of community servers. Gamertags of players you met can be in it.
+- **Any folder will do.** The mod works in a folder with letters such as é or ü in its name.
 - The mod's folder has a new file, `infinity.dll` (Linux: `libinfinity.so`): Infinity's library.
 
 ## 0.3.7 - 2026-12-26

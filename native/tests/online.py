@@ -23,6 +23,12 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tools" / "dev"), str(ROOT / "infinity-sdk" / "parts")]
+import fake_release  # noqa: E402
+import signing  # noqa: E402
 
 GAME = "starfoxmp"
 SEAT = "http://sfmp.localhost:27470"   # a name, as Infinity lists no server at an address like 127.0.0.1
@@ -53,18 +59,21 @@ class Lists(http.server.BaseHTTPRequestHandler):
         self.answer(None)
 
     def do_POST(self):
-        self.answer(self.rfile.read(int(self.headers.get("content-length") or 0)))
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.path == "/test/listed":   # the server is in the list from now on, as a community server
+            self.server.items = [("Down", False, "http://gone.localhost:9"), ("test", False, SEAT)]
+        self.answer(body)
 
     do_PUT = do_POST
     do_DELETE = do_GET
 
     def answer(self, body):
         if self.path.split("?")[0].endswith("/listings"):
-            def item(n, name, official, endpoint):
-                return {"id": f"S{n}", "name": name, "region": "test", "version": "1", "players": n, "capacity": 50,
-                        "endpoint": endpoint, "official": official, "meta": {}}
             status, said = 200, json.dumps({"kind": "server", "items": [
-                item(0, "Down, and official", True, "http://gone.localhost:9"), item(1, "Alive", True, SEAT)]}).encode()
+                {"id": f"S{n}", "name": name, "region": "test", "version": "1", "players": n, "capacity": 50, "endpoint": endpoint,
+                 "official": official, "meta": {}} for n, (name, official, endpoint) in enumerate(self.server.items)]}).encode()
+        elif self.path == "/test/listed":
+            status, said = 200, b"{}"
         else:
             headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
             ask = urllib.request.Request("http://127.0.0.1:7462" + self.path, body, headers, method=self.command)
@@ -73,6 +82,8 @@ class Lists(http.server.BaseHTTPRequestHandler):
                     status, said = r.status, r.read()
             except urllib.error.HTTPError as e:
                 status, said = e.code, e.read()
+            except OSError:   # the network is gone
+                status, said = 502, b"{}"
         self.send_response(status)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(said)))
@@ -116,7 +127,19 @@ def passes():
     print("passes: this game's and 0.3.5's are taken, another game's is not")
 
 
-def run(player_exe, library, server_exe, dev_exe):
+def release(folder, version):
+    """A release of the mod's: a package with one file more, and its list."""
+    out = folder / "releases" / f"v{version}"
+    out.mkdir(parents=True)
+    package = out / f"starfoxmp-mod-{version}.zip"
+    with zipfile.ZipFile(package, "w") as z:
+        z.writestr("starfoxmp/mod.json", json.dumps({"id": GAME, "version": version}))
+        z.writestr("starfoxmp/the-new-file.txt", "new\n")
+    signing.write_sums(GAME, version, None, [package])
+    return folder / "releases"
+
+
+def run(player_exe, library, server_exe, dev_exe, updater):
     """Raises when something isn't as it should be."""
     try:
         socket.gethostbyname("sfmp.localhost")
@@ -142,8 +165,15 @@ def run(player_exe, library, server_exe, dev_exe):
             started.append(p)
             return p
 
-        lists = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Lists)
-        threading.Thread(target=lists.serve_forever, daemon=True).start()
+        def listing(*items):
+            s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Lists)
+            s.items = items
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            return s
+
+        lists = listing(("Down, and official", True, "http://gone.localhost:9"), ("Alive", True, SEAT))
+        unlisted = listing(("Down", False, "http://gone.localhost:9"))
+        releases = fake_release.serve(release(tmp, "99.0.0"))
         try:
             network = start("network", [dev_exe, "servers", GAME], stdin=subprocess.PIPE)
             answers("http://127.0.0.1:7461/", network)
@@ -185,13 +215,40 @@ def run(player_exe, library, server_exe, dev_exe):
                 folder.mkdir()
                 shutil.copy2(library, folder / library.name)
                 me = [player_exe, "online", folder, role, own_at if role == "wrong" else SEAT]
-                if role != "fresh":
+                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable"):
                     return start(role, [dev_exe, "play", player, *me])
+                accounts = tmp / "infinity-dev" / player.lower()
+                if role == "unreadable":
+                    accounts = tmp / "unreadable"
+                    accounts.mkdir()
+                    (accounts / "accounts.dat").write_bytes(b"not an account file")
+                more = {"INFINITY_PLAY": "http://elsewhere.localhost:9"} if role == "stale" else {}
                 return start(role, me, env=dict(env, INFINITY_IDENTITY="http://127.0.0.1:7461", INFINITY_RECORDS="http://127.0.0.1:7464",
-                             INFINITY_BEHOLDER=f"http://127.0.0.1:{lists.server_port}", INFINITY_ACCOUNTS_DIR=str(tmp / "infinity-dev" / player.lower())))
+                             INFINITY_BEHOLDER=f"http://127.0.0.1:{(unlisted if role == 'guest' else lists).server_port}",
+                             INFINITY_ACCOUNTS_DIR=str(accounts), **more))
+
+            def in_a_folder():
+                game = tmp / "José ü"
+                mod = game / "mods" / GAME
+                (mod / "plugin").mkdir(parents=True)
+                (mod / "mod.json").write_text(json.dumps({"id": GAME, "version": "0.0.1"}))
+                (game / "recomp_run.log").write_text("a line of the game's\n")
+                me = mod / "plugin" / player_exe.name
+                shutil.copy2(player_exe, me)
+                shutil.copy2(library, mod / library.name)
+                shutil.copy2(updater, mod / updater.name)
+                if updater.suffix != ".exe":
+                    (mod / f"{updater.name}.sh").write_bytes((ROOT / "infinity-sdk" / "parts" / "updater" / "updater.sh").read_bytes().replace(b"\r\n", b"\n"))
+                return start("folder", [me, "folder", mod, "99.0.0"], env=dict(env, INFINITY_IDENTITY="http://127.0.0.1:9", INFINITY_RECORDS="http://127.0.0.1:9",
+                             INFINITY_BEHOLDER="http://127.0.0.1:9", INFINITY_ACCOUNTS_DIR=str(game / "accounts"), SFMP_DATA_DIR=str(game / "data"),
+                             SFMP_REPORT_DIR=str(game / "reports"), SFMP_UPDATE_API=f"http://127.0.0.1:{releases.server_address[1]}")), game
 
             wrong = []
-            for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh")], [("Dan", "leaves"), ("new", "wrong")], [("Bob", "refused")]):
+            for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh"), ("Ann", "stale")],
+                             [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable")], [("Bob", "refused")], [("Ann", "unreachable")]):
+                if ("Ann", "unreachable") in together:
+                    network.kill()
+                    network.wait()
                 if ("Bob", "refused") in together:   # this server's own ban
                     key = (data / "keys" / "lobby-tokens.txt").read_text(encoding="utf-8").split()[0]
                     assert ask(SEAT + "/seat/v1/lobby/bans", {"bans": [{"name": "Bob", "reason": "test"}]}, key)[0] // 100 == 2
@@ -202,11 +259,21 @@ def run(player_exe, library, server_exe, dev_exe):
                             wrong.append(role)
                     except subprocess.TimeoutExpired:
                         wrong.append(role)
-            for name, p in (("network", network), ("seat", seat), ("lobby", lobby)):
+            p, game = in_a_folder()
+            try:
+                if p.wait(timeout=180):
+                    wrong.append("folder")
+            except subprocess.TimeoutExpired:
+                wrong.append("folder")
+            mod = game / "mods" / GAME
+            if not ((mod / "the-new-file.txt").exists() and json.loads((mod / "mod.json").read_text())["version"] == "99.0.0" and
+                    list((game / "data").iterdir()) and list((game / "reports").glob("*.zip"))):
+                wrong.append("folder's files")
+            for name, p in (("seat", seat), ("lobby", lobby)):
                 if p.poll() is not None:
                     wrong.append(name)
             said = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in logs.glob("*.log")}
-            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused"):
+            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "unreachable", "unreadable", "folder"):
                 print("".join(line + "\n" for line in said[role].splitlines() if line.startswith(role + ": ")), end="")
             ids = [re.search(r"id ([0-9a-f]{16})", said[r]) for r in ("host", "guest")]
             # the first 8 bytes without the top bit, as online.c has had them since 0.1.0
@@ -216,12 +283,13 @@ def run(player_exe, library, server_exe, dev_exe):
             if wrong:
                 raise RuntimeError("wrong: " + ", ".join(wrong))
         except Exception:
-            for f in [*sorted(logs.glob("*.log")), *sorted(tmp.glob("player-*/starfoxmp.log"))]:
+            for f in [*sorted(logs.glob("*.log")), *sorted(tmp.glob("player-*/starfoxmp.log")), *sorted(tmp.glob("Jos*/**/*.log"))]:
                 print(f"---- {f.parent.name}/{f.name}\n{f.read_text(encoding='utf-8', errors='replace')[-6000:]}")
             raise
         finally:
-            lists.shutdown()
-            lists.server_close()
+            for s in (lists, unlisted, releases):
+                s.shutdown()
+                s.server_close()
             for p in reversed(started):
                 if p.poll() is None:
                     p.kill()

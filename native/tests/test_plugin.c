@@ -14,6 +14,8 @@
 #include "../src/ui_online.h"
 #include "../src/net.h"
 #include "infinity_load.h"
+#include "infinity_report.h"
+#include "infinity_update.h"
 #include "plat.h"
 #include "plat_http.h"
 
@@ -24,6 +26,7 @@
 #include <unistd.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <windows.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -38,6 +41,8 @@ int netsock_count(void);
 const char *netsock_name(int i);
 void netsock_test_reset(void);
 extern char netsock_test_node[256], netsock_test_service[32];
+extern atomic_int friends_test_asked;
+extern const char *features_test_version;
 int sdkcrypto_count(void);
 const char *sdkcrypto_name(int i);
 SarGuestFn sdkcrypto_fn(int i);
@@ -1005,6 +1010,107 @@ static int setting_is(const char *k, const char *v) {
 #ifndef DISCORD_INVITE_SET
 #define DISCORD_INVITE_SET 1   // features.c has SpaceAnimalsMP's invite
 #endif
+static void write_text(const char *path, const char *text) {
+    FILE *f = sfmp_fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+// clean.c
+static void test_clean(void) {
+    static const char *const both[][2] = {
+        {"a=candidate:1 1 UDP 2122317823 192.168.0.12 50312 typ host", "a=candidate:1 1 UDP 2122317823 <address> 50312 typ host"},
+        {"1.2.3.4:5000 <-> (10.0.0.1), 8.8.8.8.", "<address>:5000 <-> (<address>), <address>."},
+        {"peer=2001:db8::12:5 fe80::1%3 [::1]:80 ::ffff:1.2.3.4", "peer=<address> <address>%3 [<address>]:80 <address>"},
+        {"remote:2001:db8:0:1:2:3:4:5: refused", "remote:<address>: refused"},
+        {"GET https://play.example.net:7000/seat/v1/status failed", "GET https://<address>/seat/v1/status failed"},
+        {"http://1.2.3.4:7002, http://[2001:db8::1]:80/x", "http://<address>, http://<address>/x"},
+        {"https://github.com@evil.example.net/ https://notgithub.com/", "https://<address>/ https://<address>/"},
+        {"https://spaceanimalsmp.infinitymp.dev/a https://api.github.com/b", NULL},
+        {"[    11.250] 2026-12-26 12:30:11 Windows 10.0.26300, driver 32.0.15.7270, v1.1.1, 1.2.3.4.5", NULL},
+        {"nn::account::GetNickname 1:2 ::", NULL}, {"", NULL},
+    };
+    char got[300], from[600], to[600];
+    for (size_t i = 0; i < sizeof both / sizeof both[0]; i++) {
+        sfmp_clean(both[i][0], got, sizeof got);
+        const char *want = both[i][1] ? both[i][1] : both[i][0];
+        CHECK(!strcmp(got, want));
+        if (strcmp(got, want)) fprintf(stderr, "%s\n  is     %s\n  not    %s\n", both[i][0], got, want);
+    }
+    sfmp_clean("::1 ::1", got, 6);   // no room: cut, never past the end
+    CHECK(!strcmp(got, "<addr"));
+
+    // a log: only this version's, line by line, and without what is too long for one
+    snprintf(from, sizeof from, "%s/clean-from.log", g_mod_dir), snprintf(to, sizeof to, "%s/clean-to.log", g_mod_dir);
+    FILE *f = sfmp_fopen(from, "wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    fputs("SpaceAnimalsMP 9.9.9 on SpaceAnimalsRecomp\r\nfrom 1.2.3.4\r\n", f);
+    for (int i = 0; i < 5000; i++) fputs("5.6.7.8 ", f);
+    fputs("\nthe end", f);
+    fclose(f);
+    static char all[100000];
+    CHECK(!sfmp_clean_copy(from, to, "SpaceAnimalsMP 9.9.8 on") && (f = sfmp_fopen(to, "rb")) == NULL);
+    CHECK(sfmp_clean_copy(from, to, "SpaceAnimalsMP 9.9.9 on") && (f = sfmp_fopen(to, "rb")) != NULL);
+    if (!f) return;
+    all[fread(all, 1, sizeof all - 1, f)] = 0;
+    fclose(f);
+    CHECK(strstr(all, "\r\nfrom <address>\r\n") && strstr(all, " (cut)\n") && strstr(all, "the end") && !strstr(all, "5.6.7.8"));
+    CHECK(!sfmp_clean_copy("no such file", to, NULL));
+    sfmp_remove(from), sfmp_remove(to);
+    CHECK(sfmp_fopen(to, "rb") == NULL);
+}
+
+// folder.c: names in the code page of the computer, and names longer than MAX_PATH
+static void test_folder(void) {
+    char out[SFMP_PATH], small[4];
+    CHECK(sfmp_utf8("Jos\xc3\xa9/a", out, sizeof out) && !strcmp(out, "Jos\xc3\xa9/a"));
+    CHECK(!sfmp_utf8("too long", small, sizeof small));
+    strcpy(out, "C:\\a/b\\c");
+    CHECK(sfmp_up(out) == 6 && !strcmp(out, "C:\\a/b") && sfmp_up(out) == 4 && !strcmp(out, "C:\\a"));
+    const char *home = getenv("SFMP_DATA_DIR");
+    CHECK(home && sfmp_data_folder(out, sizeof out) && !strcmp(out, home));
+#ifdef _WIN32
+    char ansi[16];
+    BOOL other = 0;
+    if (GetACP() != CP_UTF8 && WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, L"Jos\u00e9 \u00fc", -1, ansi, sizeof ansi, NULL, &other) > 0 && !other)
+        CHECK(sfmp_utf8(ansi, out, sizeof out) && !strcmp(out, "Jos\xc3\xa9 \xc3\xbc"));
+    // a folder of more than 300 letters, with a library and a file in it
+    wchar_t w[900], at[900] = L"\\\\?\\";
+    MultiByteToWideChar(CP_ACP, 0, g_mod_dir, -1, w, 300);
+    for (wchar_t *c = w; *c; c++) if (*c == L'/') *c = L'\\';
+    CHECK(GetFullPathNameW(w, 500, at + 4, NULL) > 0);
+    const size_t base = wcslen(at);
+    for (int i = 0; i < 6; i++) {
+        wcscat(at, L"\\Jos\u00e9 \u00fc, a folder with a long name, and longer still");
+        CHECK(CreateDirectoryW(at, NULL));
+    }
+    CHECK(WideCharToMultiByte(CP_UTF8, 0, at + 4, -1, out, sizeof out - 40, NULL, NULL) > 300);
+    const size_t n = strlen(out);
+    strcpy(out + n, "/a file.txt");
+    FILE *f = sfmp_fopen(out, "wb");
+    CHECK(f != NULL);
+    if (f) fclose(f);
+    sfmp_remove(out);
+    CHECK(sfmp_fopen(out, "rb") == NULL);
+    const size_t end = wcslen(at);
+    wchar_t from[MAX_PATH];
+    GetSystemDirectoryW(from, MAX_PATH - 20);
+    wcscat(from, L"\\version.dll");
+    wcscat(at, L"\\sfmp-test.dll");
+    CHECK(CopyFileW(from, at, FALSE));
+    strcpy(out + n, "/sfmp-test.dll");
+    void *lib = sfmp_dl_open(out);
+    CHECK(lib && plat_dl_sym(lib, "GetFileVersionInfoW"));
+    if (lib) plat_dl_close(lib);
+    DeleteFileW(at);
+    for (at[end] = 0; wcslen(at) > base; *wcsrchr(at, L'\\') = 0) RemoveDirectoryW(at);
+    CHECK(!sfmp_dl_open(out) && plat_last_error() != 0);
+#endif
+}
+
 static void test_features(void) {
     reset();
     g_nsettings = 0;   // a first start: no discord_shown
@@ -1045,9 +1151,18 @@ static void test_features(void) {
     CHECK(!strcmp(g_cfg.server, "192.0.2.7"));
     CHECK(online_set_lobby("", 0) == 0);
 
-    // bug_report = 1: the zip is saved at the close, and the setting cleared
+    // bug_report = 1: the zip is saved at the close, and the setting cleared. build_plugin.py reads it: this version's logs,
+    // without addresses
     reset();
-    mode_env("trace");
+    char log[600];
+    snprintf(log, sizeof log, "%s/recomp_run.log", g_mod_dir);
+    write_text(log, "this run: 203.0.113.7:5000 and 2001:db8::7 at http://play.example.net:7000/x\n");
+    snprintf(log, sizeof log, "%s/recomp_run_precedent.log", g_mod_dir);
+    write_text(log, "[mod starfoxmp] SpaceAnimalsMP 0.0.1 on SpaceAnimalsRecomp 1.3.0, game 2.0.0\nan old line\n");
+    snprintf(log, sizeof log, "%s/recomp.ini", g_mod_dir);
+    write_text(log, "peer = 203.0.113.8\n");
+    set("seat", "http://127.0.0.1:9");
+    mode_env("online");
     set("bug_report", "1");
     g_api_fake.cfg_get = fk_cfg_get_gamedir;
     char dir[600];
@@ -2346,6 +2461,16 @@ static void test_ui_online(const char *seat_url) {
     game_ends();
     if (!seat_url) return;
 
+    // a server that doesn't answer: the page says so where the seat is
+    ui_reset();
+    g_nsettings = 0;
+    set("update", "off");
+    set("seat", "http://127.0.0.1:9");
+    mode_env("online");
+    CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0);
+    CHECK(ui_until("account", "Taking a seat...\n") && ui_until("account", "The server doesn't answer."));
+    game_ends();
+
     // a server with accounts of its own, typed in: a name and a PIN typed for one server are not there for another
     char localhost[100];   // the same fake under another spelling of its address: another server
     snprintf(localhost, sizeof localhost, "http://localhost:%s", strrchr(seat_url, ':') + 1);
@@ -2455,7 +2580,7 @@ static void test_ui_online(const char *seat_url) {
     page_build("sfmp.friends", 0);
     CHECK(page_until("sfmp.friends", "Rafa's request declined."));
     fake_friends(seat_url, "Rafa", "FoxMcCloud", "friends");
-    CHECK(page_until("sfmp.friends", "Rafa\n"));
+    CHECK(page_until("sfmp.friends", "Rafa\nOffline\nRemove\n"));   // (not the request, which goes a moment later)
     for (int i = 0; i < 100 && g_shortcut.badge != 0; i++) usleep(50000);
     CHECK(g_shortcut.badge == 0);
     // a friend removed, after the question
@@ -2627,6 +2752,9 @@ static void test_prof(void) {
 //   banned, nobody   can't play with Infinity, and is told why
 //   refused  is signed in, and this server doesn't let them in
 //   wrong    has a wrong PIN on a server with accounts of its own
+//   stale    started for a server that is in no list: stays where it plays, and is told
+//   unreachable   is signed in, and Infinity can't be reached
+//   unreadable    has an account file that can't be read
 //   leaves   signs out while the game is online, for longer than the server takes to ask Infinity about its players
 static int online(const char *dir, const char *role, const char *server) {
     static const unsigned char kInvite[4] = {0xc0, 0xde, 0x00, 0x07};
@@ -2641,7 +2769,7 @@ static int online(const char *dir, const char *role, const char *server) {
     set("update", "off");
     set("discord_shown", "1");
     mode_env("online");
-    if (!guest && !fresh) set("seat", server);
+    if (!guest && !fresh && strcmp(role, "unreadable")) set("seat", server);
     if (!strcmp(role, "wrong")) {
         set("pin_name", "Luz");
         set("pin", "999999");
@@ -2661,10 +2789,24 @@ static int online(const char *dir, const char *role, const char *server) {
         Infinity *inf = net_hold();
         CHECK(inf && infinity_load(net_library(), plat_dl_sym));
         if (inf) infinity_invite(inf, "Bob"), net_release();
-        CHECK(page_until("sfmp.friends", "Playing"));    // Bob came: where the game's own invitation gets to
+        CHECK(page_until("sfmp.friends", "Playing"));
+        snprintf(data, sizeof data, "%s/seat/v1/status", server);
+        static char status[8192];
+        for (int i = 0; i < 30 && !strstr(status, "\"seated\":2"); i++) {   // seldom: the server counts how often it is asked
+            memset(status, 0, sizeof status);
+            plat_http("GET", data, NULL, NULL, status, sizeof status, 5000);
+            page_build("sfmp.friends", 0), plat_sleep_ms(2000);
+        }
+        CHECK(strstr(status, "\"seated\":2"));          // Bob came: where the game's own invitation gets to
         invite_begin(kInvite, sizeof kInvite);
         CHECK(noticed("Bob") >= 0);
-        plat_sleep_ms(12000);
+        plat_sleep_ms(7000);                             // nobody looks at the friends any more
+        int asked = atomic_load(&friends_test_asked);
+        plat_sleep_ms(6000);
+        CHECK(atomic_load(&friends_test_asked) - asked <= 1);
+        asked = atomic_load(&friends_test_asked);
+        for (int i = 0; i < 25; i++) page_build("sfmp.friends", 0), plat_sleep_ms(100);
+        CHECK(atomic_load(&friends_test_asked) - asked >= 2);
     } else if (guest) {
         CHECK(ui_until("account", "Bob") && step_until(UI_STEP_SERVER));
         CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NONE);
@@ -2674,9 +2816,21 @@ static int online(const char *dir, const char *role, const char *server) {
         for (int i = 0; i < 100 && strstr(g_text, "Invitations"); i++) usleep(50000), page_build("sfmp.friends", 0);
         CHECK(!strstr(g_text, "Invitations") && !own_setting("seat", NULL, base, sizeof base));
         CHECK(page_until("sfmp.friends", "\nJoin\n"));
-        g_press = "f:Ann";                               // Join
+        g_press = "f:Ann";                               // Join: her server is in no list
+        page_build("sfmp.friends", 0);
+        CHECK(page_until("sfmp.friends", "which isn't in the server list") && strstr(g_text, server));
+        plat_sleep_ms(500);
+        CHECK(!own_setting("seat", NULL, base, sizeof base) && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NONE);
+        snprintf(data, sizeof data, "%s/test/listed", getenv("INFINITY_BEHOLDER"));
+        CHECK(plat_http("POST", data, NULL, "{}", why, sizeof why, 5000).status == 200);
+        plat_sleep_ms(11000);                            // (the library keeps a list for 10 seconds)
+        page_build("sfmp.friends", 0);
+        CHECK(page_until("sfmp.friends", "\nJoin\n"));
+        g_press = "f:Ann";                               // Join: now it is
         page_build("sfmp.friends", 0);
         CHECK(ui_until("account", "Seated: online play is ready"));
+        snprintf(data, sizeof data, "you play on test (%s) now", server);
+        CHECK(noticed(data) == 1);
         CHECK(setting_is("seat", server) && setting_is("pin", ""));
         for (int i = 0; i < 400 && !invite_incoming(name, sizeof name); i++) usleep(50000);
         CHECK(invite_incoming(name, sizeof name) && !strcmp(name, "Ann") && !invite_pending());
@@ -2692,7 +2846,29 @@ static int online(const char *dir, const char *role, const char *server) {
     } else if (!strcmp(role, "banned")) {
         CHECK(seat_ticket_wait(20000) == 0);
         CHECK(ui_until("account", "banned"));            // Infinity itself says it: no server is asked
+        CHECK(ui_until("account", "sign out and sign in again"));
         CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_NO_PLAYER);
+    } else if (!strcmp(role, "stale")) {
+        CHECK(ui_until("account", "Seated: online play is ready"));
+        for (int i = 0; i < 250 && !noticed("isn't in the server list"); i++) plat_sleep_ms(100);
+        CHECK(noticed("Your friend plays on http://elsewhere.localhost:9, which isn't in the server list") == 1);
+        CHECK(setting_is("seat", server) && !noticed("you play on"));
+    } else if (!strcmp(role, "unreachable")) {
+        uint64_t from = plat_ms();
+        CHECK(page_until("sfmp.friends", "") && ui_until("account", "Infinity can't be reached"));
+        printf("unreachable: said after %u ms\n", (unsigned)(plat_ms() - from));
+        CHECK(seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING && setting_is("seat", server));
+    } else if (!strcmp(role, "unreadable")) {
+        CHECK(ui_until("account", "The file with your sign-in can't be read") && strstr(g_text, "accounts.dat, and sign in again"));
+        plat_sleep_ms(8000);                             // the library looks at it again meanwhile
+        CHECK(ui_until("account", "The file with your sign-in can't be read") && !strstr(g_text, "sign out and sign in again"));
+        static char all[65536];
+        snprintf(data, sizeof data, "%s/starfoxmp.log", dir);
+        FILE *f = sfmp_fopen(data, "rb");
+        CHECK(f != NULL);
+        if (f) all[fread(all, 1, sizeof all - 1, f)] = 0, fclose(f);
+        const char *once = strstr(all, "cannot be read: ");
+        CHECK(once && !strstr(once + 1, "cannot be read: "));
     } else if (!strcmp(role, "refused")) {
         CHECK(seat_ticket_wait(20000) == 0);
         CHECK(ui_until("account", "Bob") && net_player(NULL, 0));
@@ -2743,7 +2919,48 @@ static int online(const char *dir, const char *role, const char *server) {
     return failures != 0;
 }
 
+// The mod in <game>/mods/starfoxmp with the game in a folder such as "José ü", and mod_dir as SpaceAnimalsRecomp gives it: in
+// the computer's code page, as argv is. latest: the release that tests/online.py offers; it is installed.
+static const char *g_game_dir;
+static const char *fk_cfg_get_folder(const char *name) { return !strcmp(name, "RECOMP_GAME_DIR") ? g_game_dir : NULL; }
+static int in_folder(const char *dir, const char *latest) {
+    static const char kName[] = "Jos\xc3\xa9 \xc3\xbc";
+    char game[512], path[SFMP_PATH + 40];
+    snprintf(g_mod_dir, sizeof g_mod_dir, "%s", dir);
+    snprintf(game, sizeof game, "%s", dir);
+    sfmp_up(game), sfmp_up(game);
+    g_game_dir = game;
+    ui_reset();
+    g_api_fake.cfg_get = fk_cfg_get_folder;
+    g_nsettings = 0;
+    set("discord_shown", "1");
+    mode_env("online");
+    features_test_version = "0.0.1";                     // a "dev" build has no newer release
+    CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0 && g_cfg.mode == SFMP_ONLINE);
+    CHECK(!net_missing());                               // Infinity's library is loaded
+    CHECK(strstr(sfmp_folder(), kName) && strstr(g_cfg.ca_file, kName));
+    static InfinityReport report;
+    features_bug_report(&report);
+    CHECK(report.files >= 2 && strstr(report.zip, kName));   // starfoxmp.log and recomp_run.log
+    InfinityUpdate u = {.size = sizeof u};
+    for (int i = 0; i < 200 && !(infinity_update_state(&u) && u.state == INFINITY_UPDATE_AVAILABLE); i++) plat_sleep_ms(100);
+    for (int i = 0; i < 50 && !noticed("is available"); i++) plat_sleep_ms(100);   // said right after
+    CHECK(u.state == INFINITY_UPDATE_AVAILABLE && !strcmp(u.latest, latest) && u.can_install && noticed("is available") == 1);
+    CHECK(infinity_update_install());
+    for (int i = 0; i < 600 && infinity_update_state(&u) && u.state == INFINITY_UPDATE_STARTED; i++) plat_sleep_ms(100);
+    CHECK(u.state == INFINITY_UPDATE_INSTALLED);
+    printf("folder: files in the report %u, update state %u %s\n", (unsigned)report.files, (unsigned)u.state, u.error);
+    set("update", "off");
+    game_ends();
+    snprintf(path, sizeof path, "%s/the-new-file.txt", sfmp_folder());
+    FILE *f = sfmp_fopen(path, "rb");
+    CHECK(f != NULL);
+    if (f) fclose(f);
+    return failures != 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "folder")) return in_folder(argv[2], argv[3]);
     if (argc == 5 && !strcmp(argv[1], "online")) return online(argv[2], argv[3], argv[4]);
     // nothing here asks the real Infinity, whoever starts it
     plat_setenv("INFINITY_IDENTITY", "http://127.0.0.1:9");
@@ -2766,6 +2983,8 @@ int main(int argc, char **argv) {
     test_online_slot2();
     test_online_without_ca();
     test_other_game_version();
+    test_folder();
+    test_clean();
     test_features();
     test_ui();
     test_welcome();

@@ -423,6 +423,19 @@ def make(zig, targets, debug=False):
     return stage()
 
 
+def check_reports(folder, data):
+    """The bug reports of the plugin's tests: this version's logs only, and no address in any file."""
+    reports = sorted(folder.rglob("*.zip"))
+    inside = [{n: z.read(n).decode("utf-8", "replace") for n in z.namelist()} for z in map(zipfile.ZipFile, reports)]
+    said = "".join(text for files in inside for text in files.values())
+    wrong = [a for a in ("203.0.113", "2001:db8", "play.example", "127.0.0.1", "an old line") if a in said]
+    if wrong or "this run: <address>:5000 and <address> at http://<address>/x" not in said or "Server: http://<address>" not in said:
+        sys.exit(f"the bug reports ({len(reports)}: {[sorted(i) for i in inside]}) are not as they should be: {wrong}")
+    if list(data.glob("bug-*")):
+        sys.exit("the bug report's copies are still there")
+    print(f"bug reports: OK ({len(reports)}, {sorted(inside[0])})", flush=True)
+
+
 def test(zig, online=True):
     catalogs = check_catalogs()
     print(f"catalogs: OK ({len(catalogs)} languages, {len(source_texts()[0])} keys)", flush=True)
@@ -447,6 +460,7 @@ def test(zig, online=True):
                        INFINITY_ACCOUNTS_DIR=str(pathlib.Path(side) / "accounts"), SFMP_DATA_DIR=str(pathlib.Path(side) / "data"),
                        INFINITY_IDENTITY="http://127.0.0.1:9", INFINITY_BEHOLDER="http://127.0.0.1:9", INFINITY_RECORDS="http://127.0.0.1:9")
             r = subprocess.run([str(exe), tmp, str(HERE / "hooks.txt"), str(portfile)], env=env)
+            check_reports(pathlib.Path(tmp), pathlib.Path(side) / "data")
         finally:
             seat.kill()
             seat.wait()
@@ -460,9 +474,12 @@ def test(zig, online=True):
         cmd = ["cargo", "build", "--release", "--locked", "-j", str(JOBS), "-p", crate, "--target-dir", str(builds)]
         print("+", " ".join(cmd), flush=True)
         subprocess.run(cmd, check=True, cwd=cwd)
+    updater = BUILD / f"{MOD_ID}-updater{end}"
+    _, _, extra = parts.UPDATER_TARGETS[modcore.host()]
+    subprocess.run([str(c) for c in parts.updater_command(zig, updater, None, extra, SDK_NAMES)], check=True)
     sys.path.insert(0, str(HERE / "tests"))
     import online as play
-    play.run(exe, library, builds / "release" / f"server{end}", builds / "release" / f"infinity-dev{end}")   # raises when something is wrong
+    play.run(exe, library, builds / "release" / f"server{end}", builds / "release" / f"infinity-dev{end}", updater)   # raises when something is wrong
     return 0
 
 

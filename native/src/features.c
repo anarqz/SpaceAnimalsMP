@@ -41,6 +41,12 @@ void features_debug_set(int on) {
 const char *features_discord(void) { return DISCORD_INVITE; }
 
 // ---- updates (infinity-sdk/parts)
+#ifdef SFMP_TESTING
+const char *features_test_version = SFMP_VERSION;
+#define THIS_VERSION features_test_version
+#else
+#define THIS_VERSION SFMP_VERSION
+#endif
 static atomic_int g_tell;   // a newer version is told once: at a start that looks for one
 
 static void update_changed(void *user) {
@@ -73,7 +79,7 @@ static void updates_open(int ask, int closing) {
     InfinityUpdateConfig c = {
         .size = sizeof c,
         .flags = (ask ? INFINITY_UPDATE_ASK : 0u) | (is("update_channel", "alpha") ? INFINITY_UPDATE_TRIALS : 0u),
-        .version = SFMP_VERSION, .mod_folder = sfmp_folder(), .data_folder = elsewhere ? data : NULL,
+        .version = THIS_VERSION, .mod_folder = sfmp_folder(), .data_folder = elsewhere ? data : NULL,
         .changed = closing ? NULL : update_changed, .log = sfmp_common_log, .quit = closing || !g_api->quit ? NULL : update_quit, .text = update_text,
     };
     if (infinity_update_open(&c) && !closing) update_changed(NULL);   // what it knew already
