@@ -48,6 +48,8 @@ void net_apply(void);                   // seat_apply, on the worker
 // What the last question to the network or a server came to, for the page that asked. 0: nothing to say.
 int net_note(char *text, size_t cap);
 void net_note_set(const char *text);    // NULL: gone
+// 1 and the reason while the file with the player's sign-in cannot be read: then no sign-in can be kept either
+int net_unreadable(char *why, size_t cap);
 // 1 once it is known whether a player is signed in (or that Infinity is not there to say so)
 int net_known(void);
 

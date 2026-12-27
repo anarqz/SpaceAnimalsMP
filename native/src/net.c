@@ -80,6 +80,7 @@ int net_post_text(void (*job)(void *), const char *text) {
 // ---- what there is to say
 static PlatLock g_lock = PLAT_LOCK_INIT;   // everything below
 static char g_note[256], g_pass_why[256];
+static char g_unreadable[200];             // why the account file cannot be read; "": it can
 static NetServer g_servers[NET_SERVERS];
 static int g_nservers, g_list_failed;
 static atomic_int g_measuring;
@@ -110,9 +111,27 @@ Infinity *net_hold(void) {
 }
 void net_release(void) { atomic_fetch_sub(&g_users, 1); }
 
+// The library looks at an account file that it cannot read every few seconds, and says each time that it can't: said once.
 static void on_log(void *user, const char *line) {
+    static const char kUnreadable[] = "the Infinity account cannot be read: ";
     (void)user;
+    if (!strncmp(line, kUnreadable, sizeof kUnreadable - 1)) {
+        const char *why = line + sizeof kUnreadable - 1;
+        plat_lock(&g_lock);
+        const int again = !strncmp(g_unreadable, why, sizeof g_unreadable - 1);
+        snprintf(g_unreadable, sizeof g_unreadable, "%s", why);
+        plat_unlock(&g_lock);
+        if (again) return;
+        ui_invalidate();
+    }
     sfmp_log("infinity: %s", line);
+}
+
+int net_unreadable(char *why, size_t cap) {
+    plat_lock(&g_lock);
+    snprintf(why, cap, "%s", g_unreadable);
+    plat_unlock(&g_lock);
+    return why[0] != 0;
 }
 
 int net_player(char *name, size_t cap) {
@@ -319,6 +338,11 @@ static void on_event(Infinity *inf, const InfinityEvent *e) {
         infinity_account(inf, &a);
         if (a.state != was) sfmp_log("infinity: account state %u%s%s", (unsigned)a.state, a.message[0] ? ": " : "", a.message);
         was = a.state;
+        if (a.state == INFINITY_SIGNED_IN || a.state == INFINITY_SIGNED_OUT) {
+            plat_lock(&g_lock);
+            g_unreadable[0] = 0;
+            plat_unlock(&g_lock);
+        }
         atomic_store(&g_known, 1);
         net_apply();
         friends_changed();

@@ -131,6 +131,26 @@ static const char *p_translate(void *user, const char *key, const char *english)
 }
 #undef B
 
+#ifdef _WIN32
+#define ACCOUNT_FILE "%APPDATA%\\Infinity\\accounts.dat"
+#else
+#define ACCOUNT_FILE "~/.config/infinity/accounts.dat"
+#endif
+// An account that can't play: the page has the reason and Sign out. What helps is said here.
+static void held_part(const SarUiBuilder *b) {
+    char why[200], file[SFMP_PATH + 20];
+    if (!net_unreadable(why, sizeof why)) {
+        b->text(b, SAR_UI_TONE_DIM, T(K("sfmp.infinity.held", "If this has been settled, sign out and sign in again: that often helps.")));
+        return;
+    }
+    // Signing out or in doesn't help here: the library never writes over an account file that it can't read
+    if (sfmp_env_folder("INFINITY_ACCOUNTS_DIR", file, sizeof file)) strcat(file, "/accounts.dat");
+    else snprintf(file, sizeof file, "%s", ACCOUNT_FILE);
+    SAY(SAR_UI_TONE_WARN, K("sfmp.infinity.unreadable", "The file with your sign-in can't be read, so no sign-in can be saved on this computer ({why})."), "why", why);
+    SAY(SAR_UI_TONE_NORMAL, K("sfmp.infinity.unreadable_do", "Start the computer again. If it stays like this, close the game and the Infinity Launcher, rename "
+                                                            "{file}, and sign in again."), "file", file);
+}
+
 static void infinity_part(const SarUiBuilder *b) {
     Infinity *inf = hold();
     if (!inf) {
@@ -146,7 +166,10 @@ static void infinity_part(const SarUiBuilder *b) {
         .translate = p_translate,
     };
     infinity_page(inf, &ui);
+    InfinityAccount a = {.size = sizeof a};
+    const int held = infinity_account(inf, &a) == INFINITY_OK && a.state == INFINITY_ACCOUNT_HELD;
     net_release();
+    if (held) held_part(b);
 }
 
 // ---- a server with name-and-PIN accounts of its own
@@ -256,7 +279,7 @@ static void seat_part(const SarUiBuilder *b, const char *server, const char *why
     b->list_begin(b, "mod.status", "");
     item(b, "mod.seat", T(K("sfmp.account.seat", "Seat")), line, tone, (SarUiIcon){0}, NULL);
     b->list_end(b);
-    if (state == SEAT_REFUSED && why[0]) b->text(b, SAR_UI_TONE_ERROR, why);
+    if ((state == SEAT_REFUSED || state == SEAT_WAITING) && why[0]) b->text(b, state == SEAT_REFUSED ? SAR_UI_TONE_ERROR : SAR_UI_TONE_WARN, why);
 }
 
 static void server_part(const SarUiBuilder *b, const char *server, const char *why, int state) {

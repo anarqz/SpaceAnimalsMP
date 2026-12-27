@@ -35,7 +35,7 @@ static atomic_int g_stop;
 static atomic_int g_exiting;               // the game ends: nobody asks for a seat any more
 static atomic_int g_taken;                 // the game has begun to go online: the server stays
 static atomic_int g_kind;                  // SEAT_KIND_*
-static char g_why[256];                    // why the server, or Infinity, said no
+static char g_why[256];                    // why the server, or Infinity, said no, or why there is no seat yet
 static atomic_int g_running;               // the seat's thread is at work
 static atomic_int g_renew;                 // the player's friends changed: the server is to read them again
 static char g_session_id[80];
@@ -73,6 +73,17 @@ static void refused(const char *why) {
     sfmp_notice(10, K("sfmp.seat.refused", "SpaceAnimalsMP: the seat server refused {name} ({detail})"), "name", g_name, "detail", why, NULL);
     set_state(SEAT_REFUSED);
 }
+
+// No seat yet, and why: shown while it lasts. NULL: it goes on.
+static void waits(const char *why) {
+    if (atomic_load(&g_state) != SEAT_WAITING) return;
+    plat_lock(&g_id_lock);
+    const int news = strcmp(g_why, why ? why : "") != 0;
+    snprintf(g_why, sizeof g_why, "%s", why ? why : "");
+    plat_unlock(&g_id_lock);
+    if (news) ui_invalidate();
+}
+static void server_silent(void) { waits(sfmp_tr(NULL, K("sfmp.own.offline", "The server doesn't answer. Check your connection."))); }
 
 // An account of the server's own with a name and no PIN yet: a developer's, from the environment.
 static int register_name(void) {
@@ -209,7 +220,10 @@ static int join(SeatApiView *v, SeatApiResult *r) {
             refused(why[0] ? why : sfmp_tr(NULL, K("sfmp.seat.old", "This version of SpaceAnimalsMP is too old. Update it to play online.")));
         else if (e == INFINITY_E_REFUSED)
             refused(why[0] ? why : sfmp_tr(NULL, K("sfmp.seat.infinity_no", "Infinity doesn't let you play on this server.")));
-        else if (!atomic_load(&g_stop)) sfmp_log("seat: no pass (%d %s)", e, why);
+        else if (!atomic_load(&g_stop)) {
+            sfmp_log("seat: no pass (%d %s)", e, why);
+            waits(sfmp_tr(NULL, K("sfmp.seat.infinity_offline", "Infinity can't be reached, so there is no seat yet. It is tried again by itself. Check your connection.")));
+        }
         sleep_unless_stopped(e == INFINITY_E_REFUSED ? 30000 : 5000);
         return 0;
     }
@@ -258,6 +272,7 @@ static void seat_thread(void *arg) {
         int has_session = session_copy(sid, sizeof sid, skey, sizeof skey);
         int joining = !has_session;
         if (joining && !look_at_server()) {
+            server_silent();
             sleep_unless_stopped(backoff);
             backoff = backoff * 2 > 120000 ? 120000 : backoff * 2;
             continue;
@@ -296,6 +311,7 @@ static void seat_thread(void *arg) {
             }
             if (r.status == 401 || r.status == 403) refused(why);
             if (r.status == 401 || r.status == 403 || r.status == 404 || r.status == 410) session_drop();
+            if (joining) server_silent();
             sfmp_log("seat: %s failed (%d %s), retrying in %u s", joining ? "join" : "poll", r.status, r.code, (unsigned)(backoff / 1000));
             sleep_unless_stopped(r.retry_after > 0 ? (uint32_t)r.retry_after * 1000 : backoff);
             backoff = backoff * 2 > 120000 ? 120000 : backoff * 2;
@@ -313,6 +329,7 @@ static void seat_thread(void *arg) {
             seated(&v);
         } else if (atomic_load(&g_state) != SEAT_SEATED) {
             set_state(SEAT_WAITING);
+            waits(NULL);
             sfmp_log("seat: queued (%d of %d seats)", v.position, v.seats_total);
         }
         sleep_unless_stopped(v.next_poll_ms > 0 ? (uint32_t)v.next_poll_ms : 10000);
