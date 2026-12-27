@@ -15,7 +15,8 @@ The version is VERSION's: X.Y.Z is a stable release (tag vX.Y.Z), X.Y.Z-rc.N a t
 
 What the first form does:
   1. runs the tests (native/build_plugin.py --test, and the mod core's: npln/mod-core/modcore.py --test);
-  2. builds the mod for Windows and Linux and packages it (native/build_plugin.py --target all --package);
+  2. builds the mod for Windows and Linux and packages it (native/build_plugin.py --target all --package), which refuses
+     a file with a game server's address or a folder of this computer in it;
   3. writes native/build/release/<tag>/: starfoxmp-mod-<version>.zip and SHA256SUMS ("# starfoxmp <version>", then
      "<sha256>  <name>" per asset: infinity-sdk/parts/updater/upd_crypto.c reads it);
   4. has the updater it just built check that list (--verify-sums) and install the release from that folder into an
@@ -151,6 +152,10 @@ def main():
     version = (REPO / "VERSION").read_text().strip()
     tag = tag_of(version)
     seed = load_key(args.key) if args.key else None
+
+    for name in ("infinity.json", "infinity-texts.json"):   # what the workflow adds to the release for Infinity's Launcher
+        if found := build_plugin.server_address((REPO / name).read_bytes()):
+            sys.exit(f"release.py: {name} has a game server's address in it ({found}): no release")
 
     dirty = subprocess.run([shutil.which("git") or "git", "-C", str(REPO), "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
     if dirty and not args.allow_dirty:
