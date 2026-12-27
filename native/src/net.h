@@ -78,6 +78,7 @@ int own_was_official(const char *origin);   // 1: an address that the official s
 int own_read(const char *server, OwnAccount *out);
 // server is the one in use from now on; identity: whose accounts it takes ("" its own).
 void own_select(const char *server, const char *identity);
+void own_moved(const char *server, const char *identity);   // the same: it is the server in the settings, at its new address
 void own_follow(const char *server, const char *identity);   // the same, if server still is the one in use
 void own_policy_changed(const char *server);   // what the player accepted is out of date: they are asked again
 void own_keep(const char *server, const OwnAccount *account);

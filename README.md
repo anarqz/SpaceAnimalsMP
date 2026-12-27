@@ -42,7 +42,8 @@ PIN is only ever sent to that server. The mod's server list comes from
 **[Beholder](https://github.com/InfinityMP/beholder)**, the directory at `beholder.infinitymp.dev`. The mod has no game server's address
 built in: which servers there are, and which of them are official, is that list's to say. The one that a player is on is
 remembered in the mod's settings (`seat`), and only the player changes it: while it is gone from the list and doesn't answer,
-an official server stands in until the game ends.
+an official server stands in until the game ends. The one exception is an address that the official server itself had before:
+it is replaced by the new one.
 
 ## Modes
 

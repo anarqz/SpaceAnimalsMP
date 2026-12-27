@@ -93,9 +93,11 @@ jobs:
           if (-not (Test-Path "$HOME/.cargo/bin/cargo-zigbuild.exe")) { cargo install cargo-zigbuild --version 0.24.1 --locked }
           if ($LASTEXITCODE) { throw "cargo-zigbuild" }
 
-      - name: A name for the test's server
+      - name: Names for the tests' servers, also for those where nobody answers (NAMES in native/tests/online.py)
         shell: pwsh
-        run: Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 sfmp.localhost"
+        run: |
+          $names = "sfmp", "public", "was", "near", "gone", "left", "elsewhere"
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" (@("") + ($names | ForEach-Object { "127.0.0.1 $_.localhost" }))
 
       - name: Tests (the plugin)
         run: python -X utf8 native/build_plugin.py --zig "$env:ZIG" --test

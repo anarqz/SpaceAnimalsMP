@@ -32,6 +32,9 @@ import signing  # noqa: E402
 
 GAME = "starfoxmp"
 SEAT = "http://sfmp.localhost:27470"   # a name, as Infinity lists no server at an address like 127.0.0.1
+WAS = "http://was.localhost:27472"   # an address that the official server had before (native/src/own.c, SFMP_TESTING)
+# Every name in these tests, also those where nobody answers: a name that isn't known fails in another way than that.
+NAMES = tuple(f"{n}.localhost" for n in ("sfmp", "public", "was", "near", "gone", "left", "elsewhere"))
 
 
 def answers(url, process, seconds=30):
@@ -65,10 +68,14 @@ class Lists(http.server.BaseHTTPRequestHandler):
         if self.path == "/test/official":   # there is a list from now on, and the server is an official one of it
             self.server.items = [("test", True, SEAT), ("Near", False, self.server.near)]
         if self.path == "/test/two":
+            if self.server.old:   # and the official server's old address is given up
+                self.server.old.up = False
             self.server.items = [("Down, and official", True, "http://gone.localhost:9"), ("Alive", True, SEAT)]
+        if self.path == "/test/one":
+            self.server.items = [("Alive", True, SEAT)]
         if self.path == "/test/back":   # the server that was restarting is there again, and in the list
-            Restarting.up = True
-            self.server.items = [("Alive", True, SEAT), ("Back", False, self.server.back)]
+            self.server.returning.up = True
+            self.server.items = [("Alive", True, SEAT), ("Back", False, self.server.returning.url)]
         self.answer(body)
 
     do_PUT = do_POST
@@ -118,9 +125,8 @@ class Near(http.server.BaseHTTPRequestHandler):
 
 
 class Restarting(http.server.BaseHTTPRequestHandler):
-    """A community server, in front of the one with accounts of its own: it gives no answer until it is up."""
+    """Another server under a name of its own (server.to), which gives no answer unless it is up (server.up)."""
     protocol_version = "HTTP/1.0"
-    up, to = False, ""
 
     def log_message(self, *_):
         pass
@@ -128,10 +134,10 @@ class Restarting(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0)) or None
         self.close_connection = True
-        if not Restarting.up:
+        if not self.server.up:
             return
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "connection")}
-        q = urllib.request.Request(Restarting.to + self.path, body, headers, method=self.command)
+        q = urllib.request.Request(self.server.to + self.path, body, headers, method=self.command)
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(q, timeout=40) as r:
                 status, said, kind = r.status, r.read(), r.headers.get("content-type")
@@ -194,13 +200,19 @@ def release(folder, version):
     return folder / "releases"
 
 
+def is_here(name):
+    try:
+        return socket.gethostbyname(name) == "127.0.0.1"
+    except OSError:
+        return False
+
+
 def run(player_exe, library, server_exe, dev_exe, updater):
     """Raises when something isn't as it should be."""
-    try:
-        socket.gethostbyname("sfmp.localhost")
-    except OSError:
-        raise RuntimeError("this system doesn't know names under .localhost: add \"127.0.0.1 sfmp.localhost\" to its hosts file") from None
-    for port in (7461, 7462, 7464, 27470):
+    unknown = [name for name in NAMES if not is_here(name)]
+    if unknown:
+        raise RuntimeError("this system doesn't know these names as 127.0.0.1: add them to its hosts file: " + ", ".join(unknown))
+    for port in (7461, 7462, 7464, 27470, 27472):
         with socket.socket() as s:
             if not s.connect_ex(("127.0.0.1", port)):
                 raise RuntimeError(f"something else listens on 127.0.0.1:{port} (infinity-dev's ports are fixed)")
@@ -222,7 +234,13 @@ def run(player_exe, library, server_exe, dev_exe, updater):
 
         def listing(*items):
             s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Lists)
-            s.items = items
+            s.items, s.old, s.returning = items, None, None
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+            return s
+
+        def another(host, port, to, up):
+            s = http.server.ThreadingHTTPServer(("127.0.0.1", port), Restarting)
+            s.url, s.to, s.up = f"http://{host}:{s.server_port}", to, up
             threading.Thread(target=s.serve_forever, daemon=True).start()
             return s
 
@@ -236,10 +254,9 @@ def run(player_exe, library, server_exe, dev_exe, updater):
         broken.near = f"http://near.localhost:{near.server_port}"
         one = listing(("Alive", True, SEAT), ("Down", False, "http://gone.localhost:9"))
         alone = listing(("Alive", True, SEAT))
-        Restarting.up = False
-        restarting = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Restarting)
-        threading.Thread(target=restarting.serve_forever, daemon=True).start()
-        alone.back = f"http://public.localhost:{restarting.server_port}"
+        alone.returning = another("public.localhost", 0, None, False)
+        renamed = listing(("Alive", True, SEAT))
+        renamed.old = another("was.localhost", int(WAS.rsplit(":", 1)[1]), SEAT, True)
         releases = fake_release.serve(release(tmp, "99.0.0"))
         try:
             network = start("network", [dev_exe, "servers", GAME], stdin=subprocess.PIPE)
@@ -261,7 +278,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
             toml = toml.replace("[lobby]\n", "[lobby]\nnpln_port = 28905\ngamesync_port = 28906\nnat_port = 20025\n")
             assert "beholder_url" not in toml, "it would announce itself"
             assert toml.count("[identity]\n") == 1
-            toml = toml.replace("[identity]\n", '[identity]\nalso_accept = ["http://127.0.0.1:27470"]\n')   # an address it had before
+            toml = toml.replace("[identity]\n", '[identity]\nalso_accept = ["http://127.0.0.1:27470", "%s"]\n' % WAS)   # addresses it had before
             (data / "test.toml").write_text(toml, encoding="utf-8")
             seat = start("seat", [server_exe, "seat", "test.toml"], cwd=data)
             lobby = start("lobby", [server_exe, "lobby", "test.toml"], cwd=data)
@@ -278,14 +295,14 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 time.sleep(0.1)
             own_at = "http://127.0.0.1:" + port.read_text().strip()
             answers(own_at + "/seat/v1/status", own)
-            Restarting.to = own_at
+            alone.returning.to = own_at
 
             def play(player, role):
                 folder = tmp / f"player-{role}"
                 folder.mkdir()
                 shutil.copy2(library, folder / library.name)
                 me = [player_exe, "online", folder, role, own_at if role == "wrong" else SEAT]
-                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given", "home", "back", "called"):
+                if role not in ("fresh", "guest", "stale", "unreachable", "unreadable", "later", "old", "moved", "typed", "given", "home", "back", "called", "renamed"):
                     return start(role, [dev_exe, "play", player, *me])
                 accounts = tmp / "infinity-dev" / player.lower()
                 if role == "unreadable":
@@ -293,8 +310,8 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                     accounts.mkdir()
                     (accounts / "accounts.dat").write_bytes(b"not an account file")
                 more = {"INFINITY_PLAY": "http://elsewhere.localhost:9"} if role == "stale" else {"INFINITY_LAUNCHER": "1"} if role == "given" else {}
-                more |= {"back": {"SFMP_TEST_RESTARTING": alone.back}, "called": {"INFINITY_PLAY": "http://was.localhost:9"}}.get(role, {})
-                beholder = {"guest": unlisted, "later": broken, "back": alone, "called": one}.get(role, lists)
+                more |= {"back": {"SFMP_TEST_RESTARTING": alone.returning.url}, "renamed": {"SFMP_TEST_RESTARTING": WAS}, "called": {"INFINITY_PLAY": WAS}}.get(role, {})
+                beholder = {"guest": unlisted, "later": broken, "back": alone, "called": one, "renamed": renamed}.get(role, lists)
                 return start(role, me, env=dict(env, INFINITY_IDENTITY="http://127.0.0.1:7461", INFINITY_RECORDS="http://127.0.0.1:7464",
                              INFINITY_BEHOLDER=f"http://127.0.0.1:{beholder.server_port}",
                              INFINITY_ACCOUNTS_DIR=str(accounts), **more))
@@ -319,7 +336,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
             for together in ([("Ann", "host"), ("Bob", "guest")], [("Cid", "banned"), ("new", "nobody"), ("Dan", "fresh"), ("Ann", "stale")],
                              [("Ann", "later"), ("Bob", "old"), ("Dan", "moved")],
                              [("Dan", "leaves"), ("new", "wrong"), ("", "unreadable"), ("Ann", "typed"), ("Bob", "given"), ("Cid", "home")],
-                             [("Ann", "back"), ("Bob", "called")],
+                             [("Ann", "back"), ("Bob", "called")], [("Ann", "renamed")],
                              [("Bob", "refused")], [("Ann", "unreachable")]):
                 if ("Ann", "unreachable") in together:
                     network.kill()
@@ -348,7 +365,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 if p.poll() is not None:
                     wrong.append(name)
             said = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in logs.glob("*.log")}
-            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "home", "back", "called", "unreachable", "unreadable", "folder"):
+            for role in ("host", "guest", "banned", "nobody", "fresh", "leaves", "wrong", "refused", "stale", "later", "old", "moved", "typed", "given", "home", "back", "called", "renamed", "unreachable", "unreadable", "folder"):
                 print("".join(line + "\n" for line in said[role].splitlines() if line.startswith(role + ": ")), end="")
             ids = [re.search(r"id ([0-9a-f]{16})", said[r]) for r in ("host", "guest")]
             # the first 8 bytes without the top bit, as online.c has had them since 0.1.0
@@ -362,7 +379,7 @@ def run(player_exe, library, server_exe, dev_exe, updater):
                 print(f"---- {f.parent.name}/{f.name}\n{f.read_text(encoding='utf-8', errors='replace')[-6000:]}")
             raise
         finally:
-            for s in (lists, unlisted, broken, one, alone, near, restarting, releases):
+            for s in (lists, unlisted, broken, one, alone, renamed, near, alone.returning, renamed.old, releases):
                 s.shutdown()
                 s.server_close()
             for p in reversed(started):

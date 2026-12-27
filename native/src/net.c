@@ -260,7 +260,7 @@ int net_private(const char *address) {
         return private_v4(a, b);
     if (!strchr(host, '.')) return 1;
 #ifdef SFMP_TESTING
-    if (!strcmp(host, "public.localhost")) return 0;   // a server out there, for the tests
+    if (!strcmp(host, "public.localhost") || !strcmp(host, "was.localhost")) return 0;   // servers out there, for the tests
 #endif
     static const char *const kHome[] = {".local", ".localhost", ".lan", ".home.arpa", ".internal"};
     n = strlen(host);
@@ -294,7 +294,8 @@ static int looked_at(void) {
 }
 
 // How far the servers are; and a player who has none yet gets the nearest official one. It also stands in for a server that
-// is gone: maybe that is only starting again, so it stays the player's and is asked first at the next start.
+// is gone: maybe that is only starting again, so it stays the player's and is asked first at the next start. But an address
+// that the official server had before is given up for its new one.
 static void measure(void *arg) {
     (void)arg;
     static NetServer s[NET_SERVERS];
@@ -469,7 +470,8 @@ static void chosen(int followed, const char *text) {
     else if (g_api->notice) g_api->notice(text, 10);
 }
 
-enum { CHOSEN, TYPED, FOLLOWED, STANDS_IN };   // on the page; typed there; to a friend; for one that is gone, until the game ends
+// On the page; typed there; to a friend; for one that is gone, until the game ends; the same one at its new address.
+enum { CHOSEN, TYPED, FOLLOWED, STANDS_IN, MOVED };
 static void choose(const char *address, int how) {
     char base[256], seat[256], before[256] = "";
     const int followed = how == FOLLOWED;
@@ -483,7 +485,7 @@ static void choose(const char *address, int how) {
     free(st.lobby_ca);
     if (r.status != 200 || !st.lobby[0]) {
         sfmp_log("server: %s is not taken (%d %s)", base, r.status, r.code);
-        if (how == STANDS_IN) return;
+        if (how == STANDS_IN || how == MOVED) return;
         chosen(followed, r.status ? sfmp_tr(NULL, K("sfmp.server.not_ours", "That server isn't one for this game."))
                                   : sfmp_tr(NULL, K("sfmp.server.offline", "No server answers there.")));
         return;
@@ -504,7 +506,8 @@ static void choose(const char *address, int how) {
         return;
     }
     net_note_set(NULL);
-    own_select(base, st.identity);
+    if (how == MOVED) own_moved(base, st.identity);
+    else own_select(base, st.identity);
     own_stand_in(NULL);
     const int typed = how == TYPED || (followed && !strcmp(before, base) && own_setting("seat_typed", NULL, seat, sizeof seat) && !strcmp(seat, base));
     if (own_setting("seat_typed", NULL, seat, sizeof seat) ? !typed || strcmp(seat, base) : typed)
@@ -515,7 +518,7 @@ static void choose(const char *address, int how) {
     if (seat_apply() < 0)
         sfmp_notice(10, K("sfmp.server.next_start", "SpaceAnimalsMP: you are online already. The next start of the game uses {server}."),
                      "server", st.name[0] ? st.name : base, NULL);
-    else if (followed && strcmp(before, base))
+    else if ((followed || how == MOVED) && strcmp(before, base))
         sfmp_notice(10, K("sfmp.server.now", "SpaceAnimalsMP: you play on {server} now."), "server", named, NULL);
     ui_invalidate();
 }
@@ -547,7 +550,10 @@ static void choose_instead(void *address) {
     char old[256];
     if (gone(old, sizeof old)) {   // still
         sfmp_log("server: %s doesn't answer and isn't in the server list", old);
-        choose(address, STANDS_IN);
+        plat_lock(&g_lock);
+        const int moved = !strcmp(now_called(old), address);
+        plat_unlock(&g_lock);
+        choose(address, moved ? MOVED : STANDS_IN);
     }
     free(address);
 }

@@ -5,7 +5,7 @@ its entry here: a `## <version>` heading, then the entry, with no other `## ` he
 
 ## 0.4.1 - 2026-12-27
 
-- **The server comes from the server list.** The mod no longer has a game server's address built in. A new player gets the nearest official server in Infinity's server list, and the mod remembers it. When the official server gets a new address, the mod finds it there.
+- **The server comes from the server list.** The mod no longer has a game server's address built in. A new player gets the nearest official server in Infinity's server list, and the mod remembers it. When the official server gets a new address, the mod finds it there: once the old one in your settings doesn't answer any more, it's replaced by the new one, with your account.
 - **You stay where you are.** The server in your settings changes only when you choose another one. If it doesn't answer and isn't in the server list, for example because it's restarting, you play on an official server until you close the game, and a message names both. The next start asks your own server first, and your account there is as you left it. To stay on the official server, choose it on ONLINE > Account. A server you typed in yourself, picked in the Infinity Launcher, or run at home keeps its place even then.
 - **Your account stays with the server.** Gamertags and PINs saved by earlier versions are found again, also when the official server has a new address, and also if you go back to 0.4.0.
 - **Signing out is signing out.** When you sign out or delete your gamertag, its PIN is erased everywhere the mod kept it for that server, also where earlier versions put it. Your accounts on other servers stay.

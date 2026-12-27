@@ -82,7 +82,7 @@ int own_was_official(const char *origin) {   // one of the addresses that the of
     static const uint64_t kWas[] = {
         OFFICIAL_SLOT, 0x1ae783e20c1ebb62ull, 0x49b7d06d51973af8ull,
 #ifdef SFMP_TESTING
-        0xad42e7934ebb39d4ull,   // http://was.localhost:9
+        0x7560e9aa0cdb5973ull,   // http://was.localhost:27472
 #endif
     };
     for (int i = 0; i < (int)(sizeof kWas / sizeof kWas[0]); i++)
@@ -474,6 +474,22 @@ void own_select(const char *server, const char *identity) {
     plat_lock(&g_kept);
     kept_select(server, identity);
     plat_unlock(&g_kept);
+}
+
+// The official server moved here from the address in the settings: it is one account, whatever was done here before that was known.
+void own_moved(const char *server, const char *identity) {
+    char seat[256], old[256], base[256];
+    OwnAccount a, b;
+    if (!own_setting("seat", NULL, seat, sizeof seat) || !seatapi_base(seat, old, sizeof old) || !seatapi_base(server, base, sizeof base)) return;
+    plat_lock(&g_kept);
+    account_of(old, &a);
+    kept_select(base, identity);
+    if (!identity[0] && a.pin[0]) kept_write(base, &a);
+    account_of(base, &b);
+    const int out = !a.name[0] && b.name[0] && signed_out(old) && is_gone(old, b.name);
+    memset(&a, 0, sizeof a), memset(&b, 0, sizeof b);
+    plat_unlock(&g_kept);
+    if (out) own_forget(base);
 }
 
 void own_follow(const char *server, const char *identity) {

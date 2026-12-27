@@ -311,11 +311,15 @@ def check_catalogs():
         if key in core and CONVERSION.findall(text) != CONVERSION.findall(texts[key]):
             faults.append(f"en.json: {key} does not have the conversions of the updater's text: {texts[key]!r}")
     languages = [lang for lang in LANGUAGES if f"{lang}.json" in names]
+    theirs = json.loads((SDK / "parts" / "texts" / "en.json").read_text(encoding="utf-8"))   # a language may word those its own way
     for lang in languages:
         catalog = en if lang == "en" else read_catalog(I18N / f"{lang}.json")
         for key in sorted(set(en) - set(catalog)):
             faults.append(f"{lang}.json: {key} is missing (\"\" for a text not translated yet)")
-        for key in sorted(set(catalog) - set(en)):
+        for key in sorted(set(catalog) & set(theirs)):
+            if CONVERSION.findall(catalog[key]) != CONVERSION.findall(theirs[key]) or not catalog[key]:
+                faults.append(f"{lang}.json: {key} does not have the conversions of the SDK's text: {theirs[key]!r}")
+        for key in sorted(set(catalog) - set(en) - set(theirs)):
             faults.append(f"{lang}.json: {key} is not in en.json")
         for key, text in catalog.items():
             if not KEY_RULE.fullmatch(key):

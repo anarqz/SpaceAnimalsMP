@@ -2606,7 +2606,7 @@ static void test_pin_for(void) {
 // An official server stands in for the player's own: the settings go on about the player's own, and its account is there at the
 // next start, whatever the player did meanwhile.
 static void test_stand_in(void) {
-    const char *own = "https://own.example", *official = "https://play.example", *was = "http://was.localhost:9";
+    const char *own = "https://own.example", *official = "https://play.example", *was = "http://was.localhost:27472";
     OwnAccount a;
     char at[256];
     reset();
@@ -2662,6 +2662,50 @@ static void test_stand_in(void) {
         own_start();
         if ((k & 3) == 3) CHECK(!own_read(mine, &a) && !kept_anywhere("246810") && setting_is("pin", "") && setting_is("seat", mine));
         else CHECK(own_read(mine, &a) && !strcmp(a.pin, "246810") && a.consent && setting_is("pin", "246810") && setting_is("pin_name", "Falco"));
+    }
+}
+
+// The official server at a new address: the saved one is given up for it, with the account, and 0.4.0 finds that too.
+static void test_moved(void) {
+    const char *official = "https://play.example", *was = "http://was.localhost:27472", *infinity = "https://id.example";
+    enum { AS_IT_WAS, OUT_THERE_BEFORE, NOW_OUT, INFINITYS, ALL };
+    OwnAccount a;
+    reset();
+    g_api = &g_api_fake;
+    for (int k = 0; k < ALL; k++) {
+        g_nsettings = 0;
+        memset(&a, 0, sizeof a);
+        snprintf(a.name, sizeof a.name, "Falco"), snprintf(a.pin, sizeof a.pin, "246810"), a.consent = 1;
+        if (k == NOW_OUT) own_keep(official, &a);        // before the list said that it is official
+        if (k != NOW_OUT) set("acct.list", "b707213be6a388ca");
+        set("seat", was), set("pin_name", "Falco"), set("pin", k == INFINITYS ? "d.01234567.0123456789abcdef0123456789abcdef" : "246810"), set("consent18", "1");
+        if (k == INFINITYS) set("identity", infinity);
+        else set("acct.b707213be6a388ca.server", was), set("acct.b707213be6a388ca.name", "Falco"), set("acct.b707213be6a388ca.pin", "246810"), set("acct.b707213be6a388ca.consent", "1");
+        own_start();
+        own_officials(official);
+        if (k == OUT_THERE_BEFORE) {                     // signed out while that one stood in, and in again here
+            own_stand_in(official);
+            own_forget(official);
+            own_stand_in(NULL);
+            CHECK(!own_read(was, &a) && !kept_anywhere("246810"));
+            snprintf(a.name, sizeof a.name, "Falco"), snprintf(a.pin, sizeof a.pin, "246810"), a.consent = 1;
+            own_keep(was, &a);
+        }
+        if (k == NOW_OUT) own_forget(was);
+        CHECK(setting_is("seat", was));
+        own_moved(official, k == INFINITYS ? infinity : "");
+        CHECK(setting_is("seat", official));
+        for (int start = 0; start < 2; start++, own_start()) {
+            if (k == NOW_OUT) {
+                CHECK(!own_read(official, &a) && !own_read(was, &a) && !kept_anywhere("246810"));
+            } else if (k == INFINITYS) {
+                CHECK(setting_is("identity", infinity) && setting_is("pin_name", "Falco") && setting_is("pin", "d.01234567.0123456789abcdef0123456789abcdef"));
+            } else {
+                CHECK(own_read(official, &a) && !strcmp(a.name, "Falco") && !strcmp(a.pin, "246810") && a.consent);
+                CHECK(setting_is("pin_name", "Falco") && setting_is("pin", "246810") && setting_is("consent18", "1") && setting_is("pin_for", official));   // what 0.4.0 reads
+                CHECK(setting_is("acct.b707213be6a388ca.server", official) && setting_is("acct.b707213be6a388ca.pin", "246810"));
+            }
+        }
     }
 }
 
@@ -3031,6 +3075,7 @@ static void test_prof(void) {
 //   moved    has a server that is in no list and doesn't answer: the official one stands in, until the player chooses it
 //   back     the same, with an account there; at the next start their own server is back
 //   called   started for an older address of the official server
+//   renamed  has an older address of the official server: that stays while it answers, and with two official ones in the list
 //   typed, given   the same, but the player typed it, or Infinity's Launcher wrote it: it stays
 //   home     the same at an address of this computer's, and nobody noted who typed it: it stays
 //   banned, nobody   can't play with Infinity, and is told why
@@ -3068,11 +3113,11 @@ static int online(const char *dir, const char *role, const char *server) {
     mode_env("online");
     const int home = !strcmp(role, "home");
     const char *restarting = getenv("SFMP_TEST_RESTARTING");
-    const char *left = home ? "http://left.localhost:9" : "http://left.invalid:9";    // no list names it, and nobody answers there
+    const char *left = home ? "http://left.localhost:9" : "http://public.localhost:9";   // no list names it, and nobody answers there
     const int old = !strcmp(role, "old"), later = !strcmp(role, "later"), moved = !strcmp(role, "moved"), typed = !strcmp(role, "typed"), given = !strcmp(role, "given");
     if (moved || typed || given || home) set("seat", left);
     else if (old || !strcmp(role, "called")) set("seat", "http://127.0.0.1:27470");
-    else if (!strcmp(role, "back")) set("seat", restarting);
+    else if (!strcmp(role, "back") || !strcmp(role, "renamed")) set("seat", restarting);
     else if (!guest && !fresh && !later && strcmp(role, "unreadable")) set("seat", server);
     if (typed) set("seat_typed", left);
     if (!strcmp(role, "wrong")) {
@@ -3210,8 +3255,27 @@ static int online(const char *dir, const char *role, const char *server) {
             CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0);
             CHECK(seat_until_at(SEAT_SEATED, again ? "http://127.0.0.1:27470" : server));
             for (int i = 0; i < (again ? 250 : 80) && !noticed("isn't in the server list"); i++) plat_sleep_ms(100);
-            CHECK(noticed("Your friend plays on http://was.localhost:9, which isn't in the server list") == again && !noticed("you play on"));
+            CHECK(noticed("Your friend plays on http://was.localhost:27472, which isn't in the server list") == again && !noticed("you play on"));
             CHECK(setting_is("seat", again ? "http://127.0.0.1:27470" : server));
+        }
+    } else if (!strcmp(role, "renamed")) {
+        CHECK(seat_until_at(SEAT_SEATED, restarting));   // it answers, though the list has another name for it
+        plat_sleep_ms(20000);
+        CHECK(setting_is("seat", restarting) && !noticed("ou play on") && seat_until_at(SEAT_SEATED, restarting));
+        static const char *const then[] = {"/test/two", "/test/one", NULL};
+        for (int start = 0; start < 3; start++) {        // it doesn't any more: with two official servers, with one, and after that
+            game_ends();
+            if (then[start]) {
+                snprintf(data, sizeof data, "%s%s", getenv("INFINITY_BEHOLDER"), then[start]);
+                CHECK(plat_http("POST", data, NULL, "{}", why, sizeof why, 5000).status == 200);
+            }
+            next_start();
+            CHECK(sar_plugin_init(&g_api_fake, 1, NULL) == 0);
+            CHECK(seat_until_at(SEAT_SEATED, server));
+            for (int i = 0; i < 4; i++) net_apply(), plat_sleep_ms(500);
+            snprintf(data, sizeof data, "you play on test (%s) now", server);
+            CHECK(noticed("You play on test") == (start == 0) && noticed(data) == (start == 1));
+            CHECK(setting_is("seat", start ? server : restarting) && seat_until_at(SEAT_SEATED, server));
         }
     } else if (typed || given || home) {
         plat_sleep_ms(45000);
@@ -3373,6 +3437,7 @@ int main(int argc, char **argv) {
     test_accounts();
     test_pin_for();
     test_stand_in();
+    test_moved();
     test_retries();
     test_private();
     test_ui_online(seat_url[0] ? seat_url : NULL);
