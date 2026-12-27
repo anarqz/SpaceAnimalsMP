@@ -2352,8 +2352,9 @@ static int seat_until(int state) {
 static void fake_post(const char *seat_url, const char *path, const char *json) {
     char url[300], body[256];
     snprintf(url, sizeof url, "%s%s", seat_url, path);
-    PlatHttpResult h = plat_http("POST", url, NULL, json, body, sizeof body, 5000);
+    PlatHttpResult h = plat_http("POST", url, NULL, json, body, sizeof body, 20000);
     CHECK(h.status / 100 == 2);
+    if (h.status / 100 != 2) fprintf(stderr, "POST %s: %d\n", path, h.status);
 }
 // Two names made friends, a request from a to b, or nothing between them.
 static void fake_friends(const char *seat_url, const char *a, const char *b, const char *kind) {
@@ -2770,12 +2771,15 @@ static void let_go(void *seat_url) {
     plat_sleep_ms(1000);
     fake_post(seat_url, "/test/v1/hold", "{\"on\": false}");
 }
-// Until somebody waits at the fake server that holds its answers back: who gives a seat back, or (friends) who reads friends.
-static int held_until(const char *seat_url, int friends) {
-    char url[300], waiting[64] = "";
+// Until somebody waits at the fake server that holds its answers back: who gives a seat back ("leave"), who reads friends
+// ("friends") or who asks for a seat ("join").
+static int held_until(const char *seat_url, const char *what) {
+    char url[300], json[64], waiting[64] = "";
+    const int friends = !strcmp(what, "friends");
+    snprintf(json, sizeof json, "{\"on\": true, \"what\": \"%s\"}", what);
     snprintf(url, sizeof url, "%s/test/v1/hold", seat_url);
     for (int i = 0; i < 600; i++) {
-        plat_http("POST", url, NULL, friends ? "{\"on\": true, \"friends\": true}" : "{\"on\": true}", waiting, sizeof waiting, 5000);
+        plat_http("POST", url, NULL, json, waiting, sizeof waiting, 5000);
         if (strstr(waiting, ": ") && !strstr(waiting, ": 0")) return 1;
         if (friends) page_build("sfmp.friends", 0);   // who looks at them has them read every 10 seconds
         plat_sleep_ms(50);
@@ -2835,7 +2839,7 @@ static void test_one_account(const char *seat_url) {
     becomes_luz();
     fake_post(seat_url, "/test/v1/hold", "{\"on\": true}");
     net_apply();
-    CHECK(held_until(seat_url, 0) && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+    CHECK(held_until(seat_url, "leave") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
     PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
     CHECK(asks_id() == LUZ_ID);
     CHECK(asks_token() && seated_as("Luz"));
@@ -2871,6 +2875,24 @@ static void test_one_account(const char *seat_url) {
     game_ends();
 }
 
+// The game asks for the token again before its next match, after the sign-in's 30 seconds (seen live after 49). The server
+// has ended the seat's session just then, and the next one is being asked for: the game gets that one's ticket.
+static void test_later_token(const char *seat_url) {
+    char before[sizeof g_cfg.ticket];
+    starts_as_rafa(seat_url);
+    CHECK(asks_sign_in() && asks_token() && asks_id() == RAFA_ID && asks_id() == RAFA_ID && asks_token());
+    plat_sleep_ms(31000);
+    snprintf(before, sizeof before, "%s", g_cfg.ticket);
+    fake_post(seat_url, "/test/v1/hold", "{\"on\": true, \"what\": \"join\"}");
+    fake_post(seat_url, "/test/v1/lose", "{}");
+    CHECK(held_until(seat_url, "join") && !strcmp(before, g_cfg.ticket));
+    PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
+    CHECK(asks_token() && strcmp(before, g_cfg.ticket) && seated_as("Rafa"));
+    CHECK(asks_id() == RAFA_ID);
+    plat_thread_join(later);
+    game_ends();
+}
+
 // A deletion the player confirmed while their friends are being read is that account's, on that server, or nobody's.
 static void test_delete_changed(const char *seat_url) {
     char localhost[100];   // the same fake under another spelling of its address: another server
@@ -2878,7 +2900,7 @@ static void test_delete_changed(const char *seat_url) {
     for (int way = 0; way < 2; way++) {
         starts_as_rafa(seat_url);
         const int before = noticed("Rafa was not deleted, because you changed your account or server first.");
-        CHECK(held_until(seat_url, 1));
+        CHECK(held_until(seat_url, "friends"));
         g_answer = 1;
         press("own.delete");
         CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete Rafa?") != NULL);
@@ -3076,7 +3098,7 @@ static void test_ui_online(const char *seat_url) {
     type("own.pin", pin);
     press("own.in");
     CHECK(ui_until("account", "Seated: online play is ready") && setting_is("pin", pin));
-    CHECK(held_until(seat_url, 1));                      // their friends are being read: it is deleted after that
+    CHECK(held_until(seat_url, "friends"));                      // their friends are being read: it is deleted after that
     g_answer = 1;
     press("own.delete");
     CHECK(!strcmp(g_asked, "own.delete_ask") && strstr(g_text, "Delete FoxMcCloud?") != NULL);
@@ -3154,13 +3176,14 @@ static void test_ui_online(const char *seat_url) {
     becomes_luz();
     fake_post(seat_url, "/test/v1/hold", "{\"on\": true}");
     net_apply();
-    CHECK(held_until(seat_url, 0) && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
+    CHECK(held_until(seat_url, "leave") && seat_status(NULL, 0, NULL, 0, NULL, 0) == SEAT_WAITING);
     PlatThread *later = plat_thread_new(let_go, (void *)seat_url);
     CHECK(asks_token() && seated_as("Luz"));             // and no dev token
     plat_thread_join(later);
     game_ends();
 
     test_one_account(seat_url);
+    test_later_token(seat_url);
     test_delete_changed(seat_url);
 }
 

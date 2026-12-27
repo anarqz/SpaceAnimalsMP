@@ -3,8 +3,9 @@
 # Free software under the GNU AGPL v3 or later (LICENSE) with NobodyPlaysLonelyNow's additional terms
 # (npln/ADDITIONAL-TERMS.md). Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow
 """The mod core's fake seat server (npln/mod-core/tests/fake_seat.py) with the lobbyCa a real server's status has, and with
-POST /test/v1/hold {on, friends?}: while it is on, nobody who gives a seat back is answered (for 8 s at most), or, with
-friends, nobody who reads their friends. It says how many wait.
+POST /test/v1/hold {on, what?}: while it is on, nobody who gives a seat back is answered (for 8 s at most), or, with what
+"friends", nobody who reads their friends, or, with "join", nobody who asks for a seat. It says how many wait. POST
+/test/v1/lose {}: every seat's session is gone.
 
 usage: python -I seat_with_ca.py <fake_seat.py> <port file>
 """
@@ -30,20 +31,25 @@ def send_with_ca(self, status, body=None, headers=None):
 
 fake.Handler.send = send_with_ca
 get, post, delete = fake.Handler.do_GET, fake.Handler.do_POST, fake.Handler.do_DELETE
-hold = {"on": False, "path": "", "waiting": 0}
+HELD = {"leave": ("DELETE", "/seat/v1/sessions/"), "friends": ("GET", "/seat/v1/friends"), "join": ("POST", "/seat/v1/sessions")}
+hold = {"on": False, "what": HELD["leave"], "waiting": 0}
 
 
 def post_or_hold(self):
+    if self.path == "/test/v1/lose":
+        with fake.LOCK:
+            fake.SESSIONS.clear()
+        return send(self, 200, {})
     if self.path != "/test/v1/hold":
-        return post(self)
+        return later(post)(self)
     b = self.body()
-    hold.update(on=b["on"], path="/seat/v1/friends" if b.get("friends") else "/seat/v1/sessions/")
+    hold.update(on=b["on"], what=HELD[b.get("what", "leave")])
     send(self, 200, {"waiting": hold["waiting"]})
 
 
 def later(answer):
     def held(self):
-        if hold["on"] and self.path.startswith(hold["path"]):
+        if hold["on"] and self.command == hold["what"][0] and self.path.startswith(hold["what"][1]):
             hold["waiting"] += 1
             until = time.monotonic() + 8
             while hold["on"] and time.monotonic() < until:

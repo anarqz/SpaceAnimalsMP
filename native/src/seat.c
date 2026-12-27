@@ -33,6 +33,7 @@ static PlatLock g_life = PLAT_LOCK_INIT;
 static PlatThread *g_thread;
 static atomic_int g_state;                 // SEAT_*
 static atomic_int g_again;                 // seat_apply starts over: a seat is being asked for, whatever g_state still says
+static atomic_int g_lost;                  // the server ended the seat's session: the ticket is of that one until the next has come
 static atomic_int g_stop;
 static atomic_int g_exiting;               // the game ends: nobody asks for a seat any more
 static atomic_int g_taken;                 // the game has begun to go online: the server stays
@@ -174,8 +175,15 @@ static int look_at_server(void) {
 }
 
 static void seated(const SeatApiView *v) {
-    if (atomic_load(&g_state) == SEAT_SEATED) return;
-    snprintf(g_cfg.ticket, sizeof g_cfg.ticket, "%s", v->ticket);
+    plat_lock(&g_id_lock);
+    const int news = strcmp(g_cfg.ticket, v->ticket) != 0;
+    if (news) snprintf(g_cfg.ticket, sizeof g_cfg.ticket, "%s", v->ticket);
+    atomic_store(&g_lost, 0);
+    plat_unlock(&g_id_lock);
+    if (atomic_load(&g_state) == SEAT_SEATED) {   // another session of the same player, or the server signed the ticket again
+        if (news) sfmp_log("seat: a new ticket (%u bytes)", (unsigned)strlen(v->ticket));
+        return;
+    }
     if (v->ticket_lobby[0]) use_lobby(v->ticket_lobby);
     set_state(SEAT_SEATED);
     if (atomic_load(&g_kind) == SEAT_KIND_INFINITY) net_playing_on(g_base);
@@ -265,6 +273,7 @@ static void session_drop(void) {
     plat_lock(&g_id_lock);
     g_session_id[0] = 0;
     g_session_key[0] = 0;
+    atomic_store(&g_lost, 1);
     plat_unlock(&g_id_lock);
 }
 
@@ -369,6 +378,7 @@ static int start_locked(void) {
     g_why[0] = 0;
     g_session_id[0] = 0;
     g_session_key[0] = 0;
+    atomic_store(&g_lost, 0);
     plat_unlock(&g_id_lock);
     atomic_store(&g_consent, own.consent);
     memset(&own, 0, sizeof own);
@@ -462,7 +472,9 @@ int seat_apply(void) {
     } else {
         atomic_store(&g_again, 1);   // (the old thread may be in a request for seconds)
         stop_locked();
+        plat_lock(&g_id_lock);
         g_cfg.ticket[0] = 0;
+        plat_unlock(&g_id_lock);
         start_locked();
         atomic_store(&g_again, 0);
         ui_invalidate();
@@ -479,16 +491,25 @@ int seat_ticket_wait(int ms) {
     uint64_t until = plat_ms() + (uint64_t)(ms > 0 ? ms : 0);   // by the clock: on a busy computer each pause is longer
     int state;
     for (;;) {
-        if ((state = state_now()) != SEAT_WAITING) {
+        const int over = plat_ms() >= until;
+        state = state_now();
+        if (state == SEAT_SEATED && atomic_load(&g_lost) && !over) state = SEAT_WAITING;   // the next session's ticket, or else the one there is
+        if (state != SEAT_WAITING) {
             plat_lock(&g_life);       // seat_apply may have begun since
             if ((state = atomic_load(&g_state)) == SEAT_SEATED) atomic_store(&g_taken, 1);   // the game takes this ticket: from here on the server stays
             plat_unlock(&g_life);
         }
-        if (state != SEAT_WAITING || plat_ms() >= until) break;
+        if (state != SEAT_WAITING || over) break;
         plat_sleep_ms(50);
     }
     prof_wait_end(w);
     return state == SEAT_SEATED;
+}
+
+void seat_ticket(char *out, size_t cap) {
+    plat_lock(&g_id_lock);
+    snprintf(out, cap, "%s", g_cfg.ticket);
+    plat_unlock(&g_id_lock);
 }
 
 // The gamertag that is seated, or who would be: Infinity's player, or the server's own account.

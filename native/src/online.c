@@ -171,9 +171,26 @@ static atomic_int g_sign_in_held;
 #define SIGN_IN_WAIT_MS 30000
 static atomic_ullong g_sign_in_until;     // plat_ms() from which that sign-in waits no more; 0: none was let through
 static atomic_ullong g_sign_in_id;        // the id it was given last, 0 none yet
+static atomic_int g_sign_in_waited;       // it waited until then, in vain
 static int sign_in_left(void) {
     unsigned long long until = atomic_load(&g_sign_in_until), now = plat_ms();
     return until > now ? (int)(until - now) : 0;
+}
+static int sign_in_wait(int ms) {
+    int seated = seat_ticket_wait(ms);
+    if (ms && !sign_in_left()) atomic_store(&g_sign_in_waited, 1);
+    return seated;
+}
+// The token is asked for later in the run too, before the next match: that waits anew. Not so the rest of a sign-in that has
+// waited in vain, which the game doesn't tell from another attempt: that is one as long again later.
+static int token_wait(void) {
+    unsigned long long until = atomic_load(&g_sign_in_until), now = plat_ms();
+    if (!until) return SIGN_IN_WAIT_MS;
+    if (now >= until + (atomic_load(&g_sign_in_waited) ? SIGN_IN_WAIT_MS : 0)) {
+        atomic_store(&g_sign_in_waited, 0);
+        atomic_store(&g_sign_in_until, now + SIGN_IN_WAIT_MS);
+    }
+    return sign_in_left();
 }
 static atomic_uint g_frames;              // the game's frames (party_frame)
 int online_sign_in_held(void) { return atomic_load(&g_sign_in_held); }
@@ -229,6 +246,7 @@ static void ov_account_available(SarCpu *c) {
     }
     if (ready) {
         atomic_store(&g_sign_in_id, 0);
+        atomic_store(&g_sign_in_waited, 0);
         atomic_store(&g_sign_in_until, plat_ms() + SIGN_IN_WAIT_MS);
         ret_x(c, 0);
         return;
@@ -247,7 +265,7 @@ static int refused_just_now(void) {
 static void ov_nsa_get_id(SarCpu *c) {
     uint64_t *o = arg_p(c, 0);
     int left = sign_in_left();
-    if (left) seat_ticket_wait(left);   // the id and the ticket are one seat's. Outside a sign-in nothing waits and no seat is fixed
+    if (left) sign_in_wait(left);   // the id and the ticket are one seat's. Outside a sign-in nothing waits and no seat is fixed
     uint64_t id = account_id();
     atomic_store(&g_sign_in_id, id);
     if (o) *o = id;
@@ -276,11 +294,12 @@ static void ov_nsa_load_token(SarCpu *c) {
     uint64_t *out_len = arg_p(c, 0);
     char *buf = arg_p(c, 1);
     uint64_t cap = arg_x(c, 2);
-    char dev[128];
+    char dev[128], ticket[sizeof g_cfg.ticket];
     // a gamertag's seat: its ticket (at once without a seat server)
-    int seated = seat_ticket_wait(atomic_load(&g_sign_in_until) ? sign_in_left() : SIGN_IN_WAIT_MS);
+    int seated = sign_in_wait(token_wait());
     uint64_t id = atomic_load(&g_sign_in_id);
-    const char *token = g_cfg.ticket;
+    seat_ticket(ticket, sizeof ticket);
+    const char *token = ticket;
     if (seated && atomic_load(&g_sign_in_until) && id && id != account_id()) {   // the seat came after the wait was over
         sfmp_log("online: the seat is another account's than this sign-in's id: the game has to sign in again");
         token = "";

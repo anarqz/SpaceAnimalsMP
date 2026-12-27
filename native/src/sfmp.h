@@ -174,6 +174,7 @@ void seat_exit(void);              // the game ends: the seat is given back at o
 // was nothing to do; -1: the game is online already, and the change is its next start's. Waits for the seat's thread:
 // never the UI thread.
 int seat_apply(void);
+void seat_ticket(char *out, size_t cap);   // the ticket as it is now: the seat's thread changes it
 int seat_gamertag(char *out, size_t cap);   // 1 and the player's gamertag, seated or not
 enum { SEAT_NONE, SEAT_WAITING, SEAT_SEATED, SEAT_REFUSED, SEAT_NO_PLAYER };   // NO_PLAYER: nobody is signed in for it
 enum { SEAT_KIND_UNKNOWN, SEAT_KIND_INFINITY, SEAT_KIND_OWN };   // whose accounts the server takes
